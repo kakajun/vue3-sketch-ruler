@@ -29,7 +29,8 @@ export class OffscreenRulerCache {
     }
 
     if (this.canvas) {
-      targetCtx.drawImage(this.canvas, 0, 0)
+      // 目标 ctx 已 scale(ratio)，必须按逻辑尺寸绘制，否则 dpr > 1 时刻度会被放大 ratio 倍
+      targetCtx.drawImage(this.canvas, 0, 0, payload.width, payload.height)
       return true
     }
     return false
@@ -104,7 +105,7 @@ export class OffscreenRulerCache {
   }
 
   private buildFingerprint(marks: ScaleMark[], payload: RulerRenderPayload): string {
-    const { thick, palette, vertical, width, height } = payload
+    const { thick, palette, vertical, width, height, ratio } = payload
     // 刻度密度由 marks 中首尾 value 差推断
     const density = marks.length > 1 ? marks[1].value - marks[0].value : 0
 
@@ -120,7 +121,8 @@ export class OffscreenRulerCache {
       }
     }
 
-    return `${thick}:${palette.bgColor}:${palette.tickColor}:${palette.labelColor}:${vertical}:${width}:${height}:${density}:${scale.toFixed(4)}:${offset.toFixed(2)}`
+    // ratio 必须纳入指纹：离屏画布物理尺寸为 width * ratio，dpr 变化后必须重建
+    return `${thick}:${palette.bgColor}:${palette.tickColor}:${palette.labelColor}:${vertical}:${width}:${height}:${ratio}:${density}:${scale.toFixed(4)}:${offset.toFixed(2)}`
   }
 
   /** 清空缓存 */

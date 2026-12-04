@@ -1,5 +1,5 @@
 <template>
-  <div class="sketch-ruler" @mouseenter="isHovered = true" @mouseleave="isHovered = false">
+  <div class="sketch-ruler" @wheel="handleRootWheel">
     <slot
       name="toolbar"
       :tools="{
@@ -236,37 +236,33 @@ watch(
   }
 )
 
-// 监听引擎变化，向上 emit（带防抖避免循环）
-let emittingScale = false
+// 监听引擎变化，向上 emit
+// 用「与上次 emit 值比较」代替布尔锁：布尔锁会整帧丢弃后续变化，若那正是最后一次变化，
+// 父级 v-model:scale / v-model:offset 将永远收不到终值
+let lastEmittedScale = scale.value
 watch(scale, (newScale) => {
-  if (!emittingScale) {
-    emittingScale = true
-    emit('update:scale', newScale)
-    requestAnimationFrame(() => {
-      emittingScale = false
-    })
-  }
+  if (newScale === lastEmittedScale) return
+  lastEmittedScale = newScale
+  emit('update:scale', newScale)
 })
 
-let emittingOffset = false
+let lastEmittedOffsetX = offset.value.x
+let lastEmittedOffsetY = offset.value.y
 watch(
   offset,
   (newOffset) => {
-    if (!emittingOffset) {
-      emittingOffset = true
-      emit('zoomchange', {
-        scale: scale.value,
-        x: newOffset.x,
-        y: newOffset.y
-      })
-      emit('update:offset', { x: newOffset.x, y: newOffset.y })
-      // 同步 DOM transform
-      if (canvasRef.value) {
-        canvasRef.value.style.transform = `matrix(${scale.value}, 0, 0, ${scale.value}, ${newOffset.x}, ${newOffset.y})`
-      }
-      requestAnimationFrame(() => {
-        emittingOffset = false
-      })
+    if (newOffset.x === lastEmittedOffsetX && newOffset.y === lastEmittedOffsetY) return
+    lastEmittedOffsetX = newOffset.x
+    lastEmittedOffsetY = newOffset.y
+    emit('zoomchange', {
+      scale: scale.value,
+      x: newOffset.x,
+      y: newOffset.y
+    })
+    emit('update:offset', { x: newOffset.x, y: newOffset.y })
+    // 同步 DOM transform
+    if (canvasRef.value) {
+      canvasRef.value.style.transform = `matrix(${scale.value}, 0, 0, ${scale.value}, ${newOffset.x}, ${newOffset.y})`
     }
   },
   { deep: true }
@@ -274,7 +270,6 @@ watch(
 
 // === 输入管理 ===
 const canvasRef = ref<HTMLElement | null>(null)
-const isHovered = ref(false)
 
 let inputManager: InputManager | null = null
 
@@ -337,6 +332,15 @@ onUnmounted(() => {
   inputManager?.destroy()
   inputManager = null
 })
+
+// 鼠标停在参考线或标尺上时，wheel 事件不会冒泡到 .canvasedit-parent（InputManager 的监听容器），
+// 若不在此兜底，ctrl + 滚轮会触发浏览器缩放整个页面；事件来自画布容器内部时已由 InputManager 处理，需去重
+function handleRootWheel(e: WheelEvent): void {
+  if (!inputManager) return
+  const parent = canvasRef.value?.parentElement
+  if (parent && e.target instanceof Node && parent.contains(e.target)) return
+  inputManager.handleExternalWheel(e)
+}
 
 const cursorClass = ref('default')
 

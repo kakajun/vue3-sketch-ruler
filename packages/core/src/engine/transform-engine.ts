@@ -47,6 +47,8 @@ export class TransformEngine {
   private pendingTransform = false
   private rafId: number | null = null
   private callbacks: Set<TransformUpdateCallback> = new Set()
+  /** 销毁后禁止再调度动画，避免卸载后 rAF 继续运行 */
+  private destroyed = false
 
   private lastFrameTime = 0
   // damped 模式需要维护速度状态
@@ -73,6 +75,7 @@ export class TransformEngine {
 
   /** 注册更新回调 */
   onUpdate(callback: TransformUpdateCallback): () => void {
+    if (this.destroyed) return () => {}
     this.callbacks.add(callback)
     // 立即通知当前状态
     callback({ ...this.currentState })
@@ -83,6 +86,7 @@ export class TransformEngine {
 
   /** 原子性设置变换状态 */
   setTransform(t: Partial<TransformState>): void {
+    if (this.destroyed) return
     if (t.scale !== undefined) {
       this.targetState.scale = this.clampScale(t.scale)
     }
@@ -104,6 +108,7 @@ export class TransformEngine {
 
   /** 相对平移 */
   panBy(dx: number, dy: number): void {
+    if (this.destroyed) return
     this.targetState.x += dx
     this.targetState.y += dy
 
@@ -123,6 +128,7 @@ export class TransformEngine {
    * @param originY 缩放原点屏幕坐标 Y
    */
   zoomBy(dScale: number, originX: number, originY: number): void {
+    if (this.destroyed) return
     const oldScale = this.targetState.scale
     const newScale = this.clampScale(oldScale + dScale)
     const scaleRatio = newScale / oldScale
@@ -182,10 +188,12 @@ export class TransformEngine {
 
   /** 销毁引擎，清理资源 */
   destroy(): void {
+    this.destroyed = true
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
     }
+    this.pendingTransform = false
     this.callbacks.clear()
   }
 
@@ -198,6 +206,7 @@ export class TransformEngine {
   }
 
   private scheduleUpdate(): void {
+    if (this.destroyed) return
     this.pendingTransform = true
     if (this.rafId === null) {
       this.rafId = requestAnimationFrame((time) => this.onFrame(time))

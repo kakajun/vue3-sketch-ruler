@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import type { RulerPalette } from '../state/ruler-context'
 import type { GuideLine } from '../state/ruler-context'
 import { useRulerScale } from '../composables/useRulerScale'
@@ -100,7 +100,20 @@ const deactivateAfterDelay = (): void => {
   if (scaleTimer) clearTimeout(scaleTimer)
   scaleTimer = setTimeout(() => {
     isInScale.value = false
+    scaleTimer = null
   }, 1000)
+}
+
+// 拖拽期间挂在 document 上的监听统一由 AbortController 管理，组件卸载时可一次性清理
+let dragAbort: AbortController | null = null
+function beginDrag(): AbortSignal {
+  dragAbort?.abort()
+  dragAbort = new AbortController()
+  return dragAbort.signal
+}
+function endDrag(): void {
+  dragAbort?.abort()
+  dragAbort = null
 }
 
 watch(
@@ -181,14 +194,14 @@ function handleLineMouseDown(line: GuideLine, e: MouseEvent): void {
     if (shouldDelete) {
       emit('deleteLine', line.id)
     }
-    document.removeEventListener('mousemove', onMove)
-    document.removeEventListener('mouseup', onUp)
+    endDrag()
     activeLineId.value = null
     draggingLinePos.value = null
   }
 
-  document.addEventListener('mousemove', onMove)
-  document.addEventListener('mouseup', onUp)
+  const signal = beginDrag()
+  document.addEventListener('mousemove', onMove, { signal })
+  document.addEventListener('mouseup', onUp, { signal })
 }
 
 // === M3 W12: 拖拽创建参考线 + 吸附预览 ===
@@ -228,8 +241,7 @@ function handlePointerDown(e: MouseEvent): void {
   }
 
   const onUp = () => {
-    document.removeEventListener('mousemove', onMove)
-    document.removeEventListener('mouseup', onUp)
+    endDrag()
 
     if (isCreatingLine.value) {
       // 如果拖拽距离很小（< 3px），视为点击直接创建；否则按最终位置创建
@@ -250,8 +262,9 @@ function handlePointerDown(e: MouseEvent): void {
     isCreatingLine.value = false
   }
 
-  document.addEventListener('mousemove', onMove)
-  document.addEventListener('mouseup', onUp)
+  const signal = beginDrag()
+  document.addEventListener('mousemove', onMove, { signal })
+  document.addEventListener('mouseup', onUp, { signal })
 }
 
 function updatePreview(e: MouseEvent): void {
@@ -345,8 +358,11 @@ function drawRuler(): void {
   if (!ctx) return
 
   const dpr = ratio.value
-  canvas.width = Math.round(props.width * dpr)
-  canvas.height = Math.round(props.height * dpr)
+  // 尺寸未变时不重设 canvas.width/height，避免重分配后备存储并清空画布
+  const targetWidth = Math.round(props.width * dpr)
+  const targetHeight = Math.round(props.height * dpr)
+  if (canvas.width !== targetWidth) canvas.width = targetWidth
+  if (canvas.height !== targetHeight) canvas.height = targetHeight
 
   renderer.render(
     ctx,
@@ -375,25 +391,56 @@ function drawRuler(): void {
   )
 }
 
+// === 渲染调度：dirty 标记 + rAF 合批，一帧内最多重绘一次 ===
+let drawRafId: number | null = null
+let isDirty = false
+
+function scheduleDraw(): void {
+  isDirty = true
+  if (drawRafId !== null) return
+  drawRafId = requestAnimationFrame(() => {
+    drawRafId = null
+    if (!isDirty) return
+    isDirty = false
+    drawRuler()
+  })
+}
+
 onMounted(() => {
   drawRuler()
 })
 
+onUnmounted(() => {
+  if (drawRafId !== null) {
+    cancelAnimationFrame(drawRafId)
+    drawRafId = null
+  }
+  if (scaleTimer) {
+    clearTimeout(scaleTimer)
+    scaleTimer = null
+  }
+  endDrag()
+  renderer.destroy()
+})
+
+// 精确监听具体数值，避免 deep 遍历 marks / palette
 watch(
   () => [
     props.scale,
-    props.offset,
+    props.offset.x,
+    props.offset.y,
     props.width,
     props.height,
+    props.thick,
     props.palette,
     props.shadowStart,
     props.shadowLength,
+    props.canvasSize,
     props.showMinorTicks
   ],
   () => {
-    drawRuler()
-  },
-  { deep: true }
+    scheduleDraw()
+  }
 )
 
 // handleDragStart 已替换为 handlePointerDown + 吸附预览

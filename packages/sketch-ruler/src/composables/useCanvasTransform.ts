@@ -4,14 +4,13 @@
  * 支持 v-model:scale / v-model:offset 双向绑定
  */
 
-import { ref, shallowRef, watch, type Ref } from 'vue'
+import { ref, watch, getCurrentScope, onScopeDispose, markRaw, type Ref } from 'vue'
 import {
   TransformEngine,
   type TransformState,
   type TransformEngineOptions,
   fitRect
 } from '@sketch-ruler/core'
-import { markRaw } from 'vue'
 
 export interface CanvasTransformOptions {
   initialScale?: number
@@ -93,10 +92,18 @@ export function useCanvasTransform(options: CanvasTransformOptions = {}): UseCan
   )
 
   // 监听引擎状态变化，同步到 Vue 响应式
-  engine.onUpdate((state) => {
+  const offEngineUpdate = engine.onUpdate((state) => {
     scale.value = state.scale
     offset.value = { x: state.x, y: state.y }
   })
+
+  // 作用域销毁时解绑订阅并销毁引擎，避免卸载后 rAF 仍在运行、回调仍被持有
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      offEngineUpdate()
+      engine.destroy()
+    })
+  }
 
   // 监听 Vue 响应式变化，同步到引擎（支持外部直接修改 scale/offset）
   watch(scale, (newScale) => {

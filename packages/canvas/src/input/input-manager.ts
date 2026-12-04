@@ -188,6 +188,15 @@ export class InputManager {
     }
   }
 
+  /**
+   * 处理来自监听容器外部的滚轮事件（参考线、标尺等区域）
+   * 这些元素不在 container.parentElement 的后代链上，wheel 不会冒泡到 MouseAdapter，
+   * 若不转发，ctrl + 滚轮会触发浏览器缩放整个页面
+   */
+  handleExternalWheel(e: WheelEvent): void {
+    this.handleWheel(e)
+  }
+
   private handleShortcut(combo: KeyCombo, e: KeyboardEvent): void {
     if (!this.isHovered) return
 
