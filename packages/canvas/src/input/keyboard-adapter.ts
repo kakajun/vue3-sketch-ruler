@@ -53,13 +53,15 @@ export class KeyboardAdapter {
     const parts: string[] = []
     if (e.ctrlKey || e.metaKey) parts.push('ctrl')
     if (e.altKey) parts.push('alt')
-    if (e.shiftKey) parts.push('shift')
+    // 不纳入 shift：shift 只改变 e.key 字符（Shift+= → '+'，Shift+- → '_'），
+    // 若拼进 combo，Ctrl+Shift+= 会变成 ctrl+shift+plus 而匹配不到 ctrl+plus，放大快捷键失效
 
     let key = e.key.toLowerCase()
     // 规范化特殊键名
     if (key === ' ') key = 'space'
     if (key === '+') key = 'plus'
     if (key === '-') key = 'minus'
+    if (key === '_') key = 'minus' // Shift + '-'
     if (key === '=') key = 'equal'
 
     parts.push(key)

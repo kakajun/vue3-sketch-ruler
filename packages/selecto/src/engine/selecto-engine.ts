@@ -92,6 +92,7 @@ export class SelectoEngine {
   private boundMouseUp: (e: MouseEvent) => void
   private boundKeyDown: (e: KeyboardEvent) => void
   private boundKeyUp: (e: KeyboardEvent) => void
+  private boundBlur: () => void
 
   constructor(options: SelectoEngineOptions = {}) {
     this.options = {
@@ -109,6 +110,7 @@ export class SelectoEngine {
     this.boundMouseUp = this.onMouseUp.bind(this)
     this.boundKeyDown = this.onKeyDown.bind(this)
     this.boundKeyUp = this.onKeyUp.bind(this)
+    this.boundBlur = this.onBlur.bind(this)
 
     this.init()
   }
@@ -129,6 +131,25 @@ export class SelectoEngine {
     const keyContainer = this.options.keyContainer
     keyContainer.addEventListener('keydown', this.boundKeyDown as EventListener)
     keyContainer.addEventListener('keyup', this.boundKeyUp as EventListener)
+
+    // 失焦时 keyup 丢失会导致 toggle 多选永久生效；mouseup 落在窗口外会残留拖拽监听与选择框
+    window.addEventListener('blur', this.boundBlur)
+    document.addEventListener('visibilitychange', this.boundBlur)
+  }
+
+  /** 失焦 / 页面隐藏时清理按键与拖拽状态 */
+  private onBlur(): void {
+    this.keyState.clear()
+    if (this.isDragging || this.startTarget) {
+      this.detachDragListeners()
+      this.cleanup()
+      this.startTarget = null
+    }
+  }
+
+  private detachDragListeners(): void {
+    document.removeEventListener('mousemove', this.boundMouseMove)
+    document.removeEventListener('mouseup', this.boundMouseUp)
   }
 
   on<K extends EventName>(event: K, handler: HandlerMap[K]): () => void {
@@ -313,24 +334,68 @@ export class SelectoEngine {
       const rect = this.getRectFromPoints(this.startX, this.startY, this.lastX, this.lastY)
       this.updateOverlay(rect.left, rect.top, rect.width, rect.height)
 
-      const selected = this.computeSelection(this.startTarget)
-      const added = selected.filter((s) => !this.selectedTargets.has(s))
-      const removed = Array.from(this.selectedTargets).filter((s) => !selected.includes(s))
+      // 全程基于起始选中集合做 toggle，保证过程中的 select 事件与最终 selectEnd 结果一致
+      const hit = this.computeSelection(this.startTarget)
+      const next = this.resolveSelection(hit, this.isToggleKeyActive())
+      const added = Array.from(next).filter((s) => !this.selectedTargets.has(s))
+      const removed = Array.from(this.selectedTargets).filter((s) => !next.has(s))
 
       this.emit('select', {
         inputEvent: e,
-        selected,
+        selected: Array.from(next),
         added,
         removed
       })
 
-      this.selectedTargets = new Set(selected)
+      this.selectedTargets = next
     }
   }
 
+  /**
+   * 根据命中元素计算最终选中集合
+   * toggle 模式与拖拽开始前的选中集合做差集/并集，否则过程中的 select 事件会与 selectEnd 矛盾
+   */
+  private resolveSelection(hit: Element[], toggle: boolean): Set<Element> {
+    if (!toggle) return new Set(hit)
+    const next = new Set(this.startSelectedTargets)
+    for (const s of hit) {
+      if (next.has(s)) {
+        next.delete(s)
+      } else {
+        next.add(s)
+      }
+    }
+    return next
+  }
+
+  /**
+   * 取点击位置最上层的可选元素
+   * 按 DOM 顺序 find 会选到被遮挡的元素；elementFromPoint 才反映真实视觉层级
+   */
+  private pickTopmost(x: number, y: number): Element | null {
+    const selectors = this.options.selectableTargets
+    if (selectors.length === 0) return null
+    const container = this.container ?? document.body
+
+    const top = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null
+    if (top) {
+      let node: Element | null = top
+      while (node) {
+        if (selectors.some((sel) => node!.matches(sel)) && container.contains(node)) {
+          return node
+        }
+        if (node === container) break
+        node = node.parentElement
+      }
+    }
+
+    // elementFromPoint 不可用（SSR / 测试环境）时退回几何命中
+    const pointRect = new DOMRect(x - 1, y - 1, 2, 2)
+    return this.getSelectableElements().find((t) => this.hitTest(pointRect, t)) ?? null
+  }
+
   private onMouseUp(e: MouseEvent): void {
-    document.removeEventListener('mousemove', this.boundMouseMove)
-    document.removeEventListener('mouseup', this.boundMouseUp)
+    this.detachDragListeners()
 
     if (this.isStopped) {
       this.cleanup()
@@ -364,9 +429,7 @@ export class SelectoEngine {
   }
 
   private handleClickSelect(e: MouseEvent): void {
-    const pointRect = new DOMRect(e.clientX - 1, e.clientY - 1, 2, 2)
-    const targets = this.getSelectableElements()
-    const clicked = targets.find((t) => this.hitTest(pointRect, t))
+    const clicked = this.pickTopmost(e.clientX, e.clientY)
 
     const toggle = this.isToggleKeyActive()
     let nextSelected: Set<Element>
@@ -407,23 +470,8 @@ export class SelectoEngine {
   }
 
   private handleDragEnd(e: MouseEvent): void {
-    const selected = this.computeSelection(this.startTarget)
-
-    const toggle = this.isToggleKeyActive()
-    let finalSelected: Set<Element>
-    if (toggle) {
-      // toggle 模式：与开始状态做差集/并集
-      finalSelected = new Set(this.startSelectedTargets)
-      selected.forEach((s) => {
-        if (finalSelected.has(s)) {
-          finalSelected.delete(s)
-        } else {
-          finalSelected.add(s)
-        }
-      })
-    } else {
-      finalSelected = new Set(selected)
-    }
+    const hit = this.computeSelection(this.startTarget)
+    const finalSelected = this.resolveSelection(hit, this.isToggleKeyActive())
 
     const added = Array.from(finalSelected).filter((s) => !this.selectedTargets.has(s))
     const removed = Array.from(this.selectedTargets).filter((s) => !finalSelected.has(s))
@@ -502,8 +550,9 @@ export class SelectoEngine {
     const keyContainer = this.options.keyContainer
     keyContainer.removeEventListener('keydown', this.boundKeyDown as EventListener)
     keyContainer.removeEventListener('keyup', this.boundKeyUp as EventListener)
-    document.removeEventListener('mousemove', this.boundMouseMove)
-    document.removeEventListener('mouseup', this.boundMouseUp)
+    window.removeEventListener('blur', this.boundBlur)
+    document.removeEventListener('visibilitychange', this.boundBlur)
+    this.detachDragListeners()
     this.removeOverlay()
     this.handlers = {}
     this.selectedTargets.clear()

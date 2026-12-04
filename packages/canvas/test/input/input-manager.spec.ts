@@ -67,6 +67,101 @@ describe('InputManager', () => {
     expect(im.getCursorClass()).toBe('default')
     im.destroy()
   })
+
+  it('窗口失焦时复位空格与拖拽状态', () => {
+    // keyup 在窗口失焦后不会触发，不复位会导致光标常驻 grab、左键点击意外进入平移
+    const engine = new TransformEngine()
+    const im = new InputManager(engine)
+    const container = document.createElement('div')
+    const parent = document.createElement('div')
+    parent.appendChild(container)
+    document.body.appendChild(parent)
+
+    im.bind(container)
+    parent.dispatchEvent(new MouseEvent('mouseenter'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+    expect(im.getCursorClass()).toBe('grab')
+
+    window.dispatchEvent(new Event('blur'))
+    expect(im.getCursorClass()).toBe('default')
+
+    im.destroy()
+    document.body.removeChild(parent)
+  })
+
+  it('页面隐藏时同样复位', () => {
+    const engine = new TransformEngine()
+    const im = new InputManager(engine)
+    const container = document.createElement('div')
+    const parent = document.createElement('div')
+    parent.appendChild(container)
+    document.body.appendChild(parent)
+
+    im.bind(container)
+    parent.dispatchEvent(new MouseEvent('mouseenter'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+    expect(im.getCursorClass()).toBe('grab')
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(im.getCursorClass()).toBe('default')
+
+    im.destroy()
+    document.body.removeChild(parent)
+  })
+
+  it('destroy 后失焦监听已移除', () => {
+    const engine = new TransformEngine()
+    const im = new InputManager(engine)
+    const container = document.createElement('div')
+    const parent = document.createElement('div')
+    parent.appendChild(container)
+    document.body.appendChild(parent)
+
+    im.bind(container)
+    parent.dispatchEvent(new MouseEvent('mouseenter'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+    im.destroy()
+
+    // 监听已移除，blur 不应再触发任何回调（不抛错即通过）
+    expect(() => window.dispatchEvent(new Event('blur'))).not.toThrow()
+    document.body.removeChild(parent)
+  })
+
+  it('空格拖拽：mousemove 累积到 rAF 一次 panBy，mouseup 时 flush 剩余增量', async () => {
+    vi.useFakeTimers()
+    const engine = new TransformEngine()
+    const im = new InputManager(engine)
+    const container = document.createElement('div')
+    const parent = document.createElement('div')
+    parent.appendChild(container)
+    document.body.appendChild(parent)
+
+    im.bind(container)
+    parent.dispatchEvent(new MouseEvent('mouseenter'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+    parent.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 0, clientY: 0 }))
+
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 10, clientY: 5 }))
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 30, clientY: 10 }))
+
+    // rAF 尚未触发，位移不应提前应用（保证 beforePan 不会并发重入）
+    expect(engine.getState().x).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(20)
+    // 两次 move 的增量各算一次（10 + 20），不重复计算
+    expect(engine.getState().x).toBe(30)
+    expect(engine.getState().y).toBe(10)
+
+    // mouseup 时应 flush 尚未消费的增量，避免丢位移
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 10 }))
+    document.dispatchEvent(new MouseEvent('mouseup'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(engine.getState().x).toBe(40)
+
+    im.destroy()
+    document.body.removeChild(parent)
+    vi.useRealTimers()
+  })
 })
 
 describe('MouseAdapter', () => {

@@ -385,36 +385,44 @@ watch(
 function syncGuideLines(newLines: { h: number[]; v: number[] }): void {
   const existing = guideLines.value
   const updated: GuideLine[] = []
+  const used = new Set<string>()
 
-  const existingH = existing.filter((l) => l.orientation === 'h')
-  newLines.h.forEach((pos, idx) => {
-    if (idx < existingH.length) {
-      updated.push({ ...existingH[idx], position: pos })
-    } else {
-      updated.push({
-        id: generateLineId(),
-        orientation: 'h',
-        position: pos,
-        visible: true,
-        locked: false
-      })
+  // 按 position 匹配复用旧线，保证 id / locked / visible 身份稳定。
+  // 若按索引复用，删除首条或中间参考线后，剩余线会继承被删线的 id，插件 onLineMove 的 id 也会错。
+  const takeExisting = (orientation: 'h' | 'v', pos: number): GuideLine | null => {
+    let matched: GuideLine | null = null
+    for (const line of existing) {
+      if (line.orientation !== orientation || used.has(line.id)) continue
+      if (line.position === pos) {
+        return line
+      }
+      if (matched === null && Math.abs(line.position - pos) < 0.5) {
+        matched = line
+      }
     }
-  })
+    return matched
+  }
 
-  const existingV = existing.filter((l) => l.orientation === 'v')
-  newLines.v.forEach((pos, idx) => {
-    if (idx < existingV.length) {
-      updated.push({ ...existingV[idx], position: pos })
-    } else {
-      updated.push({
-        id: generateLineId(),
-        orientation: 'v',
-        position: pos,
-        visible: true,
-        locked: false
-      })
+  const append = (orientation: 'h' | 'v', positions: number[]): void => {
+    for (const pos of positions) {
+      const matched = takeExisting(orientation, pos)
+      if (matched) {
+        used.add(matched.id)
+        updated.push({ ...matched, position: pos })
+      } else {
+        updated.push({
+          id: generateLineId(),
+          orientation,
+          position: pos,
+          visible: true,
+          locked: false
+        })
+      }
     }
-  })
+  }
+
+  append('h', newLines.h)
+  append('v', newLines.v)
 
   guideLines.value = updated
 }

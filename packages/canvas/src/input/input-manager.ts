@@ -7,7 +7,14 @@
 import { getZoomOrigin, type TransformEngine, type ZoomMode } from '@sketch-ruler/core'
 import { MouseAdapter, type MouseAdapterCallbacks } from './mouse-adapter'
 import { KeyboardAdapter } from './keyboard-adapter'
+import { getZoomDelta } from './wheel-normalizer'
 import type { KeyCombo } from './keyboard-adapter'
+
+/**
+ * 滚轮增量灵敏度：normalizeWheel 归一化后 Chrome 一格 ≈ 100px、Firefox 行模式 ≈ 120px，
+ * 取 0.01 使「一格 ≈ 1」与原有按事件次数累加的手感保持一致
+ */
+const WHEEL_SENSITIVITY = 0.01
 
 export interface ZoomInterceptor {
   beforeZoom?: (
@@ -64,6 +71,9 @@ export class InputManager {
   private keyboardAdapter: KeyboardAdapter | null = null
   private pendingWheelDelta = 0
   private wheelRafId: number | null = null
+  private pendingPan = { x: 0, y: 0 }
+  private panRafId: number | null = null
+  private boundResetState: () => void
   private onCursorChange: ((cursorClass: string) => void) | null = null
   private zoomInterceptor: ZoomInterceptor | null = null
   private panInterceptor: PanInterceptor | null = null
@@ -80,6 +90,7 @@ export class InputManager {
     this.panInterceptor = options.panInterceptor ?? null
 
     this.boundKeyUp = this.handleKeyUp.bind(this)
+    this.boundResetState = this.resetState.bind(this)
   }
 
   /** 绑定到容器元素 */
@@ -93,6 +104,10 @@ export class InputManager {
 
     // 空格释放仍直接监听（用于拖拽状态清理）
     document.addEventListener('keyup', this.boundKeyUp)
+
+    // 窗口失焦 / 标签页隐藏时 keyup 会丢失，必须主动复位，否则空格平移状态会永久卡住
+    window.addEventListener('blur', this.boundResetState)
+    document.addEventListener('visibilitychange', this.boundResetState)
 
     // 鼠标事件通过 MouseAdapter 封装
     const mouseCallbacks: MouseAdapterCallbacks = {
@@ -127,6 +142,8 @@ export class InputManager {
     this.keyboardAdapter = null
 
     document.removeEventListener('keyup', this.boundKeyUp)
+    window.removeEventListener('blur', this.boundResetState)
+    document.removeEventListener('visibilitychange', this.boundResetState)
 
     this.container = null
   }
@@ -137,7 +154,30 @@ export class InputManager {
       cancelAnimationFrame(this.wheelRafId)
       this.wheelRafId = null
     }
+    if (this.panRafId !== null) {
+      cancelAnimationFrame(this.panRafId)
+      this.panRafId = null
+    }
+    this.pendingWheelDelta = 0
+    this.pendingPan.x = 0
+    this.pendingPan.y = 0
     this.unbind()
+  }
+
+  /**
+   * 失焦 / 页面隐藏时复位所有按键与拖拽状态
+   * keyup 在窗口失焦或焦点进入 iframe 后不会触发，不复位会导致光标常驻 grab、
+   * 左键点击意外进入平移
+   */
+  private resetState(): void {
+    this.flushPendingPan()
+    const hadState = this.isSpacePressed || this.isDragging
+    this.isSpacePressed = false
+    this.isDragging = false
+    this.isHovered = false
+    if (hadState) {
+      this.notifyCursorChange()
+    }
   }
 
   setZoomMode(mode: ZoomMode): void {
@@ -163,14 +203,17 @@ export class InputManager {
       const originY = origin.y
 
       // 滚轮缩放采用 rAF 累积器模式：一帧内所有滚轮事件只处理一次
-      // 这样既不会丢弃事件，又能避免高频事件导致缩放过快，同时保证丝滑
-      const rawDelta = e.deltaY !== 0 ? e.deltaY : e.deltaX
-      this.pendingWheelDelta += rawDelta < 0 ? 1 : -1
+      // 增量经 normalizeWheel 归一化为像素，抹平 Chrome(100) / Firefox 行模式(3→120) / 页模式(→800) 的量纲差异；
+      // 按连续增量累加而非「事件次数」，触控板高频小增量也不会缩放过快
+      this.pendingWheelDelta += getZoomDelta(e, WHEEL_SENSITIVITY)
 
       if (this.wheelRafId === null) {
         this.wheelRafId = requestAnimationFrame(() => {
           this.wheelRafId = null
-          if (this.pendingWheelDelta === 0) return
+          if (Math.abs(this.pendingWheelDelta) < 1e-4) {
+            this.pendingWheelDelta = 0
+            return
+          }
 
           const currentScale = this.engine.getState().scale
           const toScale = currentScale * Math.exp((this.pendingWheelDelta * this.zoomStep) / 3)
@@ -310,27 +353,60 @@ export class InputManager {
     }
   }
 
-  private async handleMouseMove(e: MouseEvent): Promise<void> {
-    if (this.isDragging && this.isSpacePressed) {
-      const dx = e.clientX - this.lastMouse.x
-      const dy = e.clientY - this.lastMouse.y
+  private handleMouseUp(): void {
+    this.flushPendingPan()
+    this.isDragging = false
+    this.notifyCursorChange()
+  }
 
-      const allowed = this.panInterceptor?.beforePan
-        ? await this.panInterceptor.beforePan(dx, dy)
-        : true
+  private handleMouseMove(e: MouseEvent): void {
+    if (!this.isDragging || !this.isSpacePressed) return
 
-      if (allowed) {
-        this.engine.panBy(dx, dy)
-        this.panInterceptor?.afterPan?.(dx, dy)
-      }
+    // 同步更新 lastMouse：若在 await 之后再更新，await 期间到达的事件会基于同一基准重复计算 delta，
+    // 且多个并发 beforePan 按完成顺序应用会导致平移漂移
+    const dx = e.clientX - this.lastMouse.x
+    const dy = e.clientY - this.lastMouse.y
+    this.lastMouse = { x: e.clientX, y: e.clientY }
+    if (dx === 0 && dy === 0) return
 
-      this.lastMouse = { x: e.clientX, y: e.clientY }
+    // 与 wheel 一致的 rAF 累积：一帧内多次 mousemove 只触发一次 panBy，且 beforePan 不会并发重入
+    this.pendingPan.x += dx
+    this.pendingPan.y += dy
+    if (this.panRafId !== null) return
+
+    this.panRafId = requestAnimationFrame(() => {
+      this.panRafId = null
+      const { x, y } = this.pendingPan
+      this.pendingPan.x = 0
+      this.pendingPan.y = 0
+      if (x === 0 && y === 0) return
+      void this.executePan(x, y)
+    })
+  }
+
+  /** 立即应用尚未消费的平移增量（mouseup / 失焦时调用，避免丢位移） */
+  private flushPendingPan(): void {
+    if (this.panRafId !== null) {
+      cancelAnimationFrame(this.panRafId)
+      this.panRafId = null
+    }
+    const { x, y } = this.pendingPan
+    this.pendingPan.x = 0
+    this.pendingPan.y = 0
+    if (x !== 0 || y !== 0) {
+      void this.executePan(x, y)
     }
   }
 
-  private handleMouseUp(): void {
-    this.isDragging = false
-    this.notifyCursorChange()
+  private async executePan(dx: number, dy: number): Promise<void> {
+    const allowed = this.panInterceptor?.beforePan
+      ? await this.panInterceptor.beforePan(dx, dy)
+      : true
+
+    if (allowed) {
+      this.engine.panBy(dx, dy)
+      this.panInterceptor?.afterPan?.(dx, dy)
+    }
   }
 
   private async executeZoom(

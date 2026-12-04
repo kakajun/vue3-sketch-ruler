@@ -92,7 +92,8 @@ export class CanvasManager {
       thumbnail: null
     }
     this.canvases = [...this.canvases, state]
-    if (!this.activeId) {
+    // 无有效激活画布时（含删空后重新添加）自动激活新画布
+    if (!this.activeCanvas) {
       this.activeId = id
     }
     this.notify()
@@ -105,8 +106,9 @@ export class CanvasManager {
     const newList = [...this.canvases]
     newList.splice(idx, 1)
     this.canvases = newList
-    if (this.activeId === canvasId && newList.length > 0) {
-      this.activeId = newList[0].id
+    if (this.activeId === canvasId) {
+      // 删空时必须清空 activeId，否则 activeCanvas 恒为 null 且后续新增画布不会自动激活
+      this.activeId = newList.length > 0 ? newList[0].id : ''
     }
     this.notify()
   }

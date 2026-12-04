@@ -173,4 +173,38 @@ describe('SketchRuler integration', () => {
 
     document.body.removeChild(container)
   })
+
+  test('删除中间参考线后剩余线的 id 保持稳定', async () => {
+    // 按索引复用会让剩余线继承被删线的 id，导致插件 onLineMove 的 id 错乱
+    const wrapper = mount(SketchRuler as any, {
+      props: {
+        width: 800,
+        height: 600,
+        canvasWidth: 600,
+        canvasHeight: 400,
+        selfHandle: true,
+        lines: { h: [100, 200, 300], v: [] }
+      },
+      attachTo: document.body
+    })
+
+    await Promise.resolve()
+    const vm = wrapper.vm as any
+    const before = vm.guideLines.map((l: { id: string }) => l.id)
+    expect(before).toHaveLength(3)
+
+    // 删除中间那条（200）
+    await wrapper.setProps({ lines: { h: [100, 300], v: [] } })
+    await Promise.resolve()
+
+    const after = vm.guideLines as { id: string; position: number }[]
+    expect(after).toHaveLength(2)
+    expect(after[0].position).toBe(100)
+    expect(after[1].position).toBe(300)
+    // 100 与 300 必须保留原有身份，而不是让 300 继承被删线（200）的 id
+    expect(after[0].id).toBe(before[0])
+    expect(after[1].id).toBe(before[2])
+
+    wrapper.unmount()
+  })
 })

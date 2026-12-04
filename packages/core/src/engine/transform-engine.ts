@@ -31,6 +31,13 @@ export interface TransformEngineOptions {
 
 export type TransformUpdateCallback = (state: TransformState) => void
 
+/** 单帧最大积分步长（ms）：掉帧或标签页切回时防止发散 / 瞬间跳变 */
+const MAX_FRAME_DELTA = 32
+/** damped 模式子步长上限（秒）：semi-implicit Euler 在 ω₀·dt 过大时不稳定 */
+const MAX_SUBSTEP = 1 / 120
+/** 单段动画最大帧数：兜底强制收敛，防止极端参数下 rAF 永不停止 */
+const MAX_ANIM_FRAMES = 600
+
 export class TransformEngine {
   private matrix: Matrix6
   private targetState: TransformState
@@ -53,6 +60,8 @@ export class TransformEngine {
   private lastFrameTime = 0
   // damped 模式需要维护速度状态
   private velocity = { x: 0, y: 0, scale: 0 }
+  /** 当前动画段已运行的帧数，用于收敛兜底 */
+  private animFrameCount = 0
 
   constructor(
     initial: TransformState = { x: 0, y: 0, scale: 1 },
@@ -230,7 +239,8 @@ export class TransformEngine {
 
     const deltaTime = this.lastFrameTime === 0 ? 16 : time - this.lastFrameTime
     this.lastFrameTime = time
-    const dt = deltaTime / 1000 // 秒
+    // dt 钳制：掉帧或标签页切回时 deltaTime 可能非常大，直接积分会发散或瞬间跳到目标
+    const dt = Math.min(deltaTime, MAX_FRAME_DELTA) / 1000 // 秒
 
     switch (this.animationMode) {
       case 'direct': {
@@ -238,11 +248,13 @@ export class TransformEngine {
         break
       }
       case 'ease-out': {
-        const t = Math.min(1, deltaTime / this.animationDuration)
-        const easeT = 1 - Math.pow(1 - t, 3)
-        this.currentState.x = this.lerp(this.currentState.x, this.targetState.x, easeT)
-        this.currentState.y = this.lerp(this.currentState.y, this.targetState.y, easeT)
-        this.currentState.scale = this.lerp(this.currentState.scale, this.targetState.scale, easeT)
+        // 按时间而非帧数消耗剩余距离：k = 1 - e^(-Δt/τ)，τ = duration/3
+        // 保证动画总时长 ≈ animationDuration 且不随帧率浮动；空闲后首帧 dt 兜底 16ms，不会跳变
+        const tau = this.animationDuration / 3 / 1000
+        const k = 1 - Math.exp(-dt / tau)
+        this.currentState.x = this.lerp(this.currentState.x, this.targetState.x, k)
+        this.currentState.y = this.lerp(this.currentState.y, this.targetState.y, k)
+        this.currentState.scale = this.lerp(this.currentState.scale, this.targetState.scale, k)
         break
       }
       case 'exponential': {
@@ -260,30 +272,42 @@ export class TransformEngine {
         const zeta = this.dampingRatio
         const omega = this.naturalFrequency
         const omega2 = omega * omega
+        // 按 <= 1/120s 子步积分：omega * dt 超过稳定域会发散
+        const steps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP))
+        const h = dt / steps
 
-        // x 轴
-        const ax =
-          omega2 * (this.targetState.x - this.currentState.x) - 2 * zeta * omega * this.velocity.x
-        this.velocity.x += ax * dt
-        this.currentState.x += this.velocity.x * dt
+        for (let i = 0; i < steps; i++) {
+          // x 轴
+          const ax =
+            omega2 * (this.targetState.x - this.currentState.x) -
+            2 * zeta * omega * this.velocity.x
+          this.velocity.x += ax * h
+          this.currentState.x += this.velocity.x * h
 
-        // y 轴
-        const ay =
-          omega2 * (this.targetState.y - this.currentState.y) - 2 * zeta * omega * this.velocity.y
-        this.velocity.y += ay * dt
-        this.currentState.y += this.velocity.y * dt
+          // y 轴
+          const ay =
+            omega2 * (this.targetState.y - this.currentState.y) -
+            2 * zeta * omega * this.velocity.y
+          this.velocity.y += ay * h
+          this.currentState.y += this.velocity.y * h
 
-        // scale
-        const as =
-          omega2 * (this.targetState.scale - this.currentState.scale) -
-          2 * zeta * omega * this.velocity.scale
-        this.velocity.scale += as * dt
-        this.currentState.scale += this.velocity.scale * dt
+          // scale
+          const as =
+            omega2 * (this.targetState.scale - this.currentState.scale) -
+            2 * zeta * omega * this.velocity.scale
+          this.velocity.scale += as * h
+          this.currentState.scale += this.velocity.scale * h
+        }
         break
       }
     }
 
-    this.currentState.scale = this.clampScale(this.currentState.scale)
+    const clampedScale = this.clampScale(this.currentState.scale)
+    if (clampedScale !== this.currentState.scale) {
+      this.currentState.scale = clampedScale
+      // 撞到缩放上下限时清零速度，否则残余速度会持续反向拉扯、迟迟不收敛
+      this.velocity.scale = 0
+    }
 
     // 如果还有明显差异，继续下一帧
     const eps = this.animationMode === 'damped' ? 1e-2 : 1e-4
@@ -299,12 +323,17 @@ export class TransformEngine {
     this.updateMatrix()
     this.notify()
 
-    if (needsMore) {
+    this.animFrameCount++
+    // 兜底：超过最大帧数强制收敛，防止极端参数下 rAF 永不停止
+    const forceFinish = this.animFrameCount > MAX_ANIM_FRAMES
+
+    if (needsMore && !forceFinish) {
       this.scheduleUpdate()
     } else {
       this.currentState = { ...this.targetState }
       this.velocity = { x: 0, y: 0, scale: 0 }
       this.lastFrameTime = 0
+      this.animFrameCount = 0
     }
   }
 

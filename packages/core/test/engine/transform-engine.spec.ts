@@ -140,6 +140,21 @@ describe('TransformEngine', () => {
     animated.destroy()
     expect(true).toBe(true)
   })
+
+  test('destroy 后不再请求动画帧', () => {
+    // 销毁后 setTransform 不应重新调度 rAF（否则组件卸载后动画继续跑、继续写 DOM）
+    const animated = new TransformEngine({ x: 0, y: 0, scale: 1 }, { enableAnimation: true })
+    animated.destroy()
+
+    const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
+    animated.setTransform({ scale: 2 })
+    animated.panBy(10, 10)
+    animated.zoomBy(0.5, 0, 0)
+
+    expect(rafSpy).not.toHaveBeenCalled()
+    expect(animated.getState().scale).toBe(1)
+    rafSpy.mockRestore()
+  })
 })
 
 describe('TransformEngine with animation', () => {
@@ -166,6 +181,32 @@ describe('TransformEngine with animation', () => {
     const midScale = engine.getState().scale
     expect(midScale).toBeGreaterThan(1)
     expect(midScale).toBeLessThan(2)
+    engine.destroy()
+  })
+
+  test('无阻尼振荡也会在最大帧数内强制收敛', async () => {
+    // dampingRatio = 0 时速度永不衰减，needsMore 恒为真；必须靠帧数兜底结束 rAF
+    const engine = new TransformEngine(
+      { x: 0, y: 0, scale: 1 },
+      { enableAnimation: true, animationMode: 'damped', dampingRatio: 0, naturalFrequency: 50 }
+    )
+    engine.setTransform({ scale: 2 })
+    await vi.advanceTimersByTimeAsync(30000)
+
+    expect(engine.getState().scale).toBe(2)
+    engine.destroy()
+  })
+
+  test('damped 撞到 maxZoom 后清零速度并收敛', async () => {
+    // clamp 时若不清零 velocity，残余速度会持续反向拉扯导致迟迟不收敛
+    const engine = new TransformEngine(
+      { x: 0, y: 0, scale: 1 },
+      { enableAnimation: true, animationMode: 'damped', maxZoom: 1.2 }
+    )
+    engine.setTransform({ scale: 5 })
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(engine.getState().scale).toBeCloseTo(1.2, 2)
     engine.destroy()
   })
 })

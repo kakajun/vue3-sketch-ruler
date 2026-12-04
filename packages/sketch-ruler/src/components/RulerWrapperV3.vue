@@ -98,10 +98,12 @@ const isInScale = ref(false)
 let scaleTimer: ReturnType<typeof setTimeout> | null = null
 const deactivateAfterDelay = (): void => {
   if (scaleTimer) clearTimeout(scaleTimer)
+  // wheel 已由根元素兜底转发，线条不再拦截滚轮；这里只需覆盖连续滚轮的帧间隔，
+  // 原 1000ms 会导致缩放后 1 秒内无法拖拽参考线
   scaleTimer = setTimeout(() => {
     isInScale.value = false
     scaleTimer = null
-  }, 1000)
+  }, 150)
 }
 
 // 拖拽期间挂在 document 上的监听统一由 AbortController 管理，组件卸载时可一次性清理

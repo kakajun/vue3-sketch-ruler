@@ -56,6 +56,20 @@ describe('CanvasManager', () => {
     expect(manager.getState().activeId).toBe(id1)
   })
 
+  it('should clear activeId when removing the last canvas and re-activate on add', () => {
+    // 删空后 activeId 必须清空，否则 activeCanvas 恒为 null 且后续新增画布不会自动激活
+    const id = manager.addCanvas({ name: 'c1', width: 800, height: 600 })
+    manager.removeCanvas(id)
+
+    expect(manager.getState().canvases).toHaveLength(0)
+    expect(manager.getState().activeId).toBe('')
+    expect(manager.activeCanvas).toBeNull()
+
+    const id2 = manager.addCanvas({ name: 'c2', width: 1024, height: 768 })
+    expect(manager.getState().activeId).toBe(id2)
+    expect(manager.activeCanvas?.name).toBe('c2')
+  })
+
   it('should update canvas state', () => {
     // 更新画布状态
     const id = manager.addCanvas({ name: 'c1', width: 800, height: 600 })

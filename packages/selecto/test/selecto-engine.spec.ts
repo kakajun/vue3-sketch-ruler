@@ -386,5 +386,98 @@ describe('SelectoEngine', () => {
       expect(payload.inputEvent.type).toBe('mousedown')
       expect(payload.isDragStartEnd).toBe(true)
     })
+
+    it('toggle 拖拽过程中的 select 事件应与 selectEnd 结果一致', () => {
+      engine = new SelectoEngine({
+        dragContainer: container,
+        selectableTargets: ['.target'],
+        selectByClick: false,
+        toggleContinueSelect: ['ctrl']
+      })
+      const a = container.querySelector('#a')!
+      engine.setSelectedTargets([a])
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ctrl' }))
+
+      const selectSnapshots: string[][] = []
+      engine.on('select', (e) => selectSnapshots.push(e.selected.map((el) => el.id)))
+
+      // 框选覆盖 a：toggle 模式下应取消 a 的选中
+      dragSelect(0, 0, 40, 40)
+
+      expect(selectSnapshots.length).toBeGreaterThan(0)
+      // 过程中最后一次 select 事件里 a 必须已被移除；
+      // 若 onMouseMove 直接用命中集合覆盖（丢弃拖拽前已选），a 会仍然在选中列表里
+      expect(selectSnapshots[selectSnapshots.length - 1]).not.toContain('a')
+      expect(engine.getSelectedTargets()).not.toContain(a)
+    })
+
+    it('窗口失焦时应清理按键状态、拖拽监听与选择框', () => {
+      engine = new SelectoEngine({
+        dragContainer: container,
+        selectableTargets: ['.target'],
+        toggleContinueSelect: ['ctrl']
+      })
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ctrl' }))
+
+      dispatchMouseDown(0, 0)
+      dispatchMouseMove(10, 10)
+      expect(document.querySelector('.selecto-overlay')).not.toBeNull()
+
+      window.dispatchEvent(new Event('blur'))
+
+      expect(document.querySelector('.selecto-overlay')).toBeNull()
+      expect((engine as any).isToggleKeyActive()).toBe(false)
+
+      // 拖拽监听已移除：后续 mousemove 不应再创建选择框
+      document.dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, clientX: 60, clientY: 60 })
+      )
+      expect(document.querySelector('.selecto-overlay')).toBeNull()
+    })
+
+    it('点击选择应取 elementFromPoint 命中的最上层元素', () => {
+      engine = new SelectoEngine({
+        dragContainer: container,
+        selectableTargets: ['.target'],
+        selectByClick: true
+      })
+      const a = container.querySelector('#a')!
+      const b = container.querySelector('#b')!
+
+      // a 与 b 几何上都覆盖点击点，但视觉最上层是 b
+      vi.spyOn(a, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 40))
+      vi.spyOn(b, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 40))
+
+      // jsdom 未实现 elementFromPoint，直接挂载模拟真实浏览器
+      const doc = document as unknown as {
+        elementFromPoint?: (x: number, y: number) => Element | null
+      }
+      doc.elementFromPoint = () => b
+
+      try {
+        dispatchMouseDown(20, 20)
+        dispatchMouseUp(20, 20)
+
+        // 按 DOM 顺序 find 会选到 a（被遮挡的那个）
+        expect(engine.getSelectedTargets()).toEqual([b])
+      } finally {
+        delete doc.elementFromPoint
+      }
+    })
+
+    it('elementFromPoint 不可用时退回几何命中', () => {
+      engine = new SelectoEngine({
+        dragContainer: container,
+        selectableTargets: ['.target'],
+        selectByClick: true
+      })
+
+      // 不提供 elementFromPoint（jsdom / SSR 环境），应退回 hitTest
+      dispatchMouseDown(20, 20)
+      dispatchMouseUp(20, 20)
+
+      expect(engine.getSelectedTargets().map((el) => el.id)).toEqual(['a'])
+    })
   })
 })
