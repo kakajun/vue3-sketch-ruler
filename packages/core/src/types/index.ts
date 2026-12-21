@@ -44,7 +44,6 @@ export interface RulerPalette {
 
 // 吸附配置
 export interface SnapConfig {
-  enabled?: boolean
   threshold?: number
   strength?: number
 }

@@ -103,7 +103,7 @@ export class PluginManager {
   private dispatch<K extends SyncHookName>(hook: K, ctx: object): void {
     const context = this.getContext(ctx)
     for (const plugin of this.plugins) {
-      const fn = plugin[hook] as unknown as ((context: typeof context) => void) | undefined
+      const fn = plugin[hook] as unknown as ((c: typeof context) => void) | undefined
       if (fn) {
         this.safeCall(() => fn.call(plugin, context))
       }
@@ -120,7 +120,7 @@ export class PluginManager {
     })
     for (const plugin of this.plugins) {
       const fn = plugin[hook] as unknown as
-        | ((context: typeof context) => void | Promise<void>)
+        | ((c: typeof context) => void | Promise<void>)
         | undefined
       if (fn) {
         await this.safeCallAsync(() => fn.call(plugin, context))

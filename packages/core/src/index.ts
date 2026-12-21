@@ -45,7 +45,6 @@ export {
   fitRect,
   getZoomOrigin
 } from './engine/coordinate'
-export type { Point as CoordinatePoint } from './engine/coordinate'
 
 export { TransformEngine } from './engine/transform-engine'
 export type {

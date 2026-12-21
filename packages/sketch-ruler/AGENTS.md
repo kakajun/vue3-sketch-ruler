@@ -12,7 +12,7 @@
 - `Minimap` 缩略图组件
 - Vue 组合式函数（composables）
 - Vue 侧插件入口（`definePlugin`）
-- 基于 `provide/inject` 的跨层级状态共享（`RulerContextKey`）
+- 上下文类型与 `RulerContextKey`（`state/ruler-context.ts`，主组件 `provide` 供扩展使用）
 
 ### SketchRuler 关键 Props
 
@@ -36,8 +36,6 @@
 | `borderColor` | `#eeeeef` |
 | `shadowColor` | `#e9f7fe` |
 | `guideLineStyle` | `'dashed'` |
-| `guideLineWidth` | `1` |
-| `labelEnabled` | `true` |
 
 > `paddingRatio` 变更后会实时触发重新 fit 并更新画布位置（仅 `autoCenter=true` 时生效）。
 
@@ -48,13 +46,13 @@
 | 层级       | 技术                                     |
 | ---------- | ---------------------------------------- |
 | 框架       | Vue 3.5+ (Composition API)               |
-| 语言       | TypeScript 5.9+ (strict 模式)            |
+| 语言       | TypeScript 6.0+ (strict 模式)            |
 | 构建工具   | Vite 8.x                                 |
 | 包管理器   | pnpm 9.x（workspace 模式）               |
 | 测试框架   | Vitest 4.x + jsdom                       |
 | Vue 测试   | `@vue/test-utils`                        |
-| 代码检查   | oxlint 1.64+                             |
-| 代码格式化 | oxfmt 0.49+                              |
+| 代码检查   | oxlint 1.65+                             |
+| 代码格式化 | oxfmt 0.50+                              |
 | 文档站点   | Vite + Vue 3 SPA（位于 `packages/docs`） |
 
 ---
@@ -67,15 +65,12 @@ src/
 │   ├── SketchRuler.vue      # 主组件（整合标尺+画布+参考线）
 │   ├── Minimap.vue          # 缩略图导航组件
 │   ├── RulerWrapperV3.vue   # 标尺容器（水平+垂直标尺包装）
-│   ├── CanvasRuler.vue      # Canvas 标尺渲染组件
-│   ├── RulerLine.vue        # 参考线 DOM 组件（拖拽、锁定、标签）
 │   └── cornerImg64.ts       # 左上角角落图片 base64
 ├── composables/      # Vue 组合式函数
 │   ├── useCanvasTransform.ts   # 画布变换（scale/offset）管理
 │   ├── useRulerScale.ts        # 标尺刻度计算与响应式更新
-│   ├── useRulerSnap.ts         # 智能吸附引擎（M3）
-│   ├── useSnapDetection.ts     # 基础吸附检测（M1）
-│   ├── useSketchRuler.ts       # Master Composable（整合变换+参考线+标尺样式）
+│   ├── useRulerSnap.ts         # 智能吸附（底层复用 @sketch-ruler/core 的 SnapEngine）
+│   ├── useSnapDetection.ts     # 基础吸附检测（useRulerSnap 的兼容别名）
 │   └── index.ts
 ├── plugins/          # Vue 侧插件入口
 │   └── index.ts             # definePlugin 辅助函数 + 类型重导出
@@ -100,8 +95,11 @@ pnpm dev
 # 仅启动 docs（假设 sketch-ruler 已构建）
 pnpm d
 
-# 构建主库（仅构建 sketch-ruler 包）
+# 构建主库（按顺序构建 core / canvas / selecto / sketch-ruler）
 pnpm build
+
+# 仅构建 sketch-ruler 包（需先构建 core / canvas）
+pnpm --filter vue3-sketch-ruler build
 
 # 构建文档站点（先 build 再 build docs）
 pnpm build:demo
@@ -138,7 +136,7 @@ pnpm clean
   - `index.iife.js` (IIFE)
   - `index.d.ts`（类型声明，由 `vite-plugin-dts` 生成）
   - `style.css`（组件样式）
-- `packages/core` 与 `packages/canvas` 同样输出到各自 `lib/`，支持 ESM / CJS / UMD / IIFE。
+- `packages/core`、`packages/canvas`、`packages/selecto` 同样输出到各自 `lib/`，支持 ESM / CJS / UMD / IIFE。
 
 ### 子路径导出（package.json exports）
 
@@ -176,10 +174,11 @@ cd packages/canvas && pnpm test
 ### 现有测试覆盖
 
 - `packages/core/test/`：矩阵、坐标变换、TransformEngine、CanvasManager、LineManager、PluginManager、RulerState
-- `packages/canvas/test/`：InputManager、WheelNormalizer
+- `packages/canvas/test/`：InputManager、KeyboardAdapter、WheelNormalizer、Canvas2DRenderer
+- `packages/selecto/test/`：SelectoEngine
 - `packages/sketch-ruler/test/`：
   - `sketch-ruler.spec.ts` — SketchRuler 组件集成测试
-  - `use-sketch-ruler.spec.ts` — useSketchRuler Master Composable 测试
+  - `components/RulerWrapperV3.spec.ts` — 标尺容器与参考线交互测试
   - `composables/` — useCanvasTransform、useRulerScale、useSnapDetection
 
 ---
@@ -234,10 +233,10 @@ cd packages/canvas && pnpm test
   - `renderers/` — Canvas2DRenderer、离屏缓存、标签缓存
   - `input/` — InputManager、MouseAdapter、KeyboardAdapter、WheelNormalizer
 - **Vue 层** (`packages/sketch-ruler/src/`)：
-  - `components/` — Vue SFC（SketchRuler.vue、Minimap.vue、RulerWrapperV3.vue、CanvasRuler.vue、RulerLine.vue、cornerImg64.ts）
-  - `composables/` — Vue 组合式函数（useCanvasTransform、useRulerScale、useRulerSnap、useSnapDetection、useSketchRuler）
+  - `components/` — Vue SFC（SketchRuler.vue、Minimap.vue、RulerWrapperV3.vue、cornerImg64.ts）
+  - `composables/` — Vue 组合式函数（useCanvasTransform、useRulerScale、useRulerSnap、useSnapDetection；useSnapDetection 为 useRulerSnap 的兼容别名）
   - `plugins/` — Vue 侧插件入口（definePlugin）
-  - `state/` — Vue 注入上下文（ruler-context.ts，含 RulerContextKey）
+  - `state/` — 上下文定义（ruler-context.ts，含 RulerContextKey）
 
 ### 编码风格
 

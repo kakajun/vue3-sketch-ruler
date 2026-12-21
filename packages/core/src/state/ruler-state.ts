@@ -41,7 +41,6 @@ export function createDefaultState(): RulerState {
       guideLineStyle: 'dashed'
     },
     snapConfig: {
-      enabled: true,
       threshold: 5,
       strength: 0.5
     },

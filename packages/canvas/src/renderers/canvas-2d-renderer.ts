@@ -1,4 +1,5 @@
-import { inferScaleOffset, type Renderer, type Rect, type RulerRenderPayload } from './types'
+import type { Rect } from '@sketch-ruler/core'
+import { inferScaleOffset, type Renderer, type RulerRenderPayload } from './types'
 import type { RulerPalette } from '@sketch-ruler/core'
 import { OffscreenRulerCache } from './offscreen-ruler-cache'
 import { LabelCache } from './label-cache'

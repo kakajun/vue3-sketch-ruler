@@ -1,7 +1,5 @@
 import type { ScaleMark, RulerPalette, Rect } from '@sketch-ruler/core'
 
-export type { Rect } from '@sketch-ruler/core'
-
 /** 标尺渲染载荷 */
 export interface RulerRenderPayload {
   type: 'ruler'
@@ -22,8 +20,6 @@ export interface RulerRenderPayload {
   canvasSize?: number
 }
 
-export type RenderItem = RulerRenderPayload
-
 /**
  * 从刻度标记反推 scale / offset（position = value * scale + offset）
  */
@@ -38,6 +34,6 @@ export function inferScaleOffset(marks: ScaleMark[]): { scale: number; offset: n
 
 /** 渲染器抽象接口 */
 export interface Renderer {
-  render(ctx: CanvasRenderingContext2D, items: RenderItem[], viewportRect: Rect): void
+  render(ctx: CanvasRenderingContext2D, items: RulerRenderPayload[], viewportRect: Rect): void
   destroy(): void
 }

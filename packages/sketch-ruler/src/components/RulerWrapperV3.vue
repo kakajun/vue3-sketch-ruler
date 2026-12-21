@@ -9,7 +9,7 @@
     >
       <span class="preview-label">{{ Math.round(previewWorldPos) }}</span>
     </div>
-    <div v-show="showReferLine && !renderLinesInCanvas" class="lines">
+    <div v-show="showReferLine" class="lines">
       <div
         v-for="line in lines"
         :key="line.id"
@@ -31,11 +31,9 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted, toRef } from 'vue'
 import type { CSSProperties } from 'vue'
-import type { RulerPalette } from '../state/ruler-context'
-import type { GuideLine } from '../state/ruler-context'
 import { useRulerScale } from '../composables/useRulerScale'
 import { Canvas2DRenderer } from '@sketch-ruler/canvas'
-import { getTickConfig } from '@sketch-ruler/core'
+import { getTickConfig, type GuideLine, type RulerPalette } from '@sketch-ruler/core'
 
 interface Props {
   vertical: boolean
@@ -47,8 +45,6 @@ interface Props {
   lines: GuideLine[]
   palette: RulerPalette
   showReferLine: boolean
-  /** 参考线是否由外部 Canvas 统一绘制（M2 性能优化） */
-  renderLinesInCanvas?: boolean
   /** 阴影起始位置（世界坐标） */
   shadowStart?: number
   /** 阴影长度（世界坐标） */
@@ -68,7 +64,6 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  renderLinesInCanvas: false,
   canvasWidth: 1000,
   canvasHeight: 1000,
   deleteLabel: '放开删除',
@@ -226,17 +221,15 @@ function handlePointerDown(e: MouseEvent): void {
   const onUp = () => {
     endDrag()
 
-    if (isCreatingLine.value) {
-      // 如果拖拽距离很小（< 3px），视为点击直接创建；否则按最终位置创建
-      const worldPos = previewWorldPos.value
-      if (!isOutOfCanvas(worldPos) && !isOverRuler(previewScreenPos.value)) {
-        emit('addLine', {
-          orientation: props.vertical ? 'v' : 'h',
-          position: Math.round(worldPos),
-          visible: true,
-          locked: false
-        })
-      }
+    // 如果拖拽距离很小（< 3px），视为点击直接创建；否则按最终位置创建
+    const worldPos = previewWorldPos.value
+    if (!isOutOfCanvas(worldPos) && !isOverRuler(previewScreenPos.value)) {
+      emit('addLine', {
+        orientation: props.vertical ? 'v' : 'h',
+        position: Math.round(worldPos),
+        visible: true,
+        locked: false
+      })
     }
 
     isCreatingLine.value = false

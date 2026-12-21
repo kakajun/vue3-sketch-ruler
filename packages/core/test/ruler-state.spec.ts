@@ -10,7 +10,7 @@ describe('produceState', () => {
     // createDefaultState 返回有效初始状态
     expect(base.lines).toEqual([])
     expect(base.palette.bgColor).toBe('#f6f7f9')
-    expect(base.snapConfig.enabled).toBe(true)
+    expect(base.snapConfig.threshold).toBe(5)
     expect(base.showReferLine).toBe(true)
   })
 
@@ -100,7 +100,7 @@ describe('produceState', () => {
     // setSnapConfig 合并部分配置
     const next = produceState(base, { type: 'setSnapConfig', config: { threshold: 10 } })
     expect(next.snapConfig.threshold).toBe(10)
-    expect(next.snapConfig.enabled).toBe(true)
+    expect(next.snapConfig.strength).toBe(0.5)
   })
 
   it('toggleReferLine toggles boolean', () => {

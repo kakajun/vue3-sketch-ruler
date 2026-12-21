@@ -271,8 +271,6 @@ const plugins: SketchRulerPlugin[] = [
 | borderColor          | 尺子边框颜色   | `#eeeeef`     |
 | shadowColor          | 阴影高亮色     | `#e9f7fe`     |
 | guideLineStyle       | 参考线样式     | `'dashed'`    |
-| guideLineWidth       | 参考线宽度     | `1`           |
-| labelEnabled         | 是否显示标签   | `true`        |
 
 ## Minimap API
 

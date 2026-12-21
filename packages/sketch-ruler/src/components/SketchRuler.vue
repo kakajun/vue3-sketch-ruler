@@ -22,7 +22,7 @@
     <RulerWrapperV3
       v-show="showRuler"
       v-bind="rulerBaseProps"
-      :style="{ width: rectWidth + 'px' }"
+      :style="{ width: width + 'px' }"
       :vertical="false"
       :width="width"
       :height="thick"
@@ -39,7 +39,7 @@
     <RulerWrapperV3
       v-show="showRuler"
       v-bind="rulerBaseProps"
-      :style="{ height: rectHeight + 'px' }"
+      :style="{ height: height + 'px' }"
       :vertical="true"
       :width="thick"
       :height="height"
@@ -57,17 +57,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, provide, onMounted, onUnmounted } from 'vue'
-import { markRaw } from 'vue'
+import { computed, ref, watch, provide, onMounted, onUnmounted, markRaw } from 'vue'
 import { useCanvasTransform } from '../composables/useCanvasTransform'
 import { InputManager } from '@sketch-ruler/canvas'
-import { RulerContextKey } from '../state/ruler-context'
-import { importLines, generateLineId, getZoomOrigin, fitRect } from '@sketch-ruler/core'
-import type { GuideLine, RulerContext, RulerPalette, ZoomMode } from '../state/ruler-context'
-
+import { RulerContextKey, type RulerContext } from '../state/ruler-context'
+import {
+  PluginManager,
+  importLines,
+  generateLineId,
+  getZoomOrigin,
+  fitRect,
+  type GuideLine,
+  type RulerPalette,
+  type ZoomMode,
+  type SketchRulerPlugin,
+  type PluginApi
+} from '@sketch-ruler/core'
 import RulerWrapperV3 from './RulerWrapperV3.vue'
-import { PluginManager } from '@sketch-ruler/core'
-import type { SketchRulerPlugin, PluginApi } from '@sketch-ruler/core'
 import { eye64, closeEye64 } from './cornerImg64'
 
 export interface SketchRulerProps {
@@ -151,9 +157,6 @@ const emit = defineEmits([
 const NOOP = (): void => {}
 
 // === 变换引擎 ===
-const rectWidth = computed(() => props.width)
-const rectHeight = computed(() => props.height)
-
 const { scale, offset, engine, setTransform, zoomBy, zoomTo, panBy, reset } = useCanvasTransform({
   initialScale: props.scale,
   initialOffset: props.initialOffset,
@@ -163,11 +166,9 @@ const { scale, offset, engine, setTransform, zoomBy, zoomTo, panBy, reset } = us
   animationMode: props.animationMode,
   autoCenter: props.autoCenter,
   canvasSize: { width: props.canvasWidth, height: props.canvasHeight },
-  viewportSize: { width: rectWidth.value, height: rectHeight.value },
+  viewportSize: { width: props.width, height: props.height },
   paddingRatio: props.paddingRatio
 })
-
-const ownScale = computed(() => scale.value)
 
 // 外部 prop 变化 → 同步到引擎，并根据 zoomMode 选择缩放原点
 watch(
@@ -176,7 +177,7 @@ watch(
     if (newScale !== undefined && Math.abs(newScale - scale.value) > 1e-10) {
       const origin = getZoomOrigin({
         mode: props.zoomMode,
-        viewportSize: { width: rectWidth.value, height: rectHeight.value },
+        viewportSize: { width: props.width, height: props.height },
         contentSize: { width: props.canvasWidth, height: props.canvasHeight },
         offset: { x: offset.value.x, y: offset.value.y },
         scale: scale.value
@@ -190,7 +191,7 @@ watch(
 watch(
   () => props.zoomMode,
   (mode) => {
-    inputManager?.setZoomMode(mode)
+    setZoomMode(mode)
   }
 )
 
@@ -209,7 +210,7 @@ watch(
     if (props.autoCenter) {
       const fit = fitRect(
         { x: 0, y: 0, width: props.canvasWidth, height: props.canvasHeight },
-        { x: 0, y: 0, width: rectWidth.value, height: rectHeight.value },
+        { x: 0, y: 0, width: props.width, height: props.height },
         'contain',
         props.paddingRatio
       )
@@ -243,9 +244,7 @@ watch(
     })
     emit('update:offset', { x: newOffset.x, y: newOffset.y })
     // 同步 DOM transform
-    if (canvasRef.value) {
-      canvasRef.value.style.transform = `matrix(${scale.value}, 0, 0, ${scale.value}, ${newOffset.x}, ${newOffset.y})`
-    }
+    syncCanvasTransform()
   },
   { deep: true }
 )
@@ -253,21 +252,25 @@ watch(
 // === 输入管理 ===
 const canvasRef = ref<HTMLElement | null>(null)
 
+function syncCanvasTransform(): void {
+  const el = canvasRef.value
+  if (!el) return
+  const s = scale.value
+  const o = offset.value
+  el.style.transform = `matrix(${s}, 0, 0, ${s}, ${o.x}, ${o.y})`
+}
+
 let inputManager: InputManager | null = null
 
 onMounted(() => {
   // 初始状态同步到 DOM（watch 不会在初始化时触发）
-  if (canvasRef.value) {
-    const s = scale.value
-    const o = offset.value
-    canvasRef.value.style.transform = `matrix(${s}, 0, 0, ${s}, ${o.x}, ${o.y})`
-  }
+  syncCanvasTransform()
   if (canvasRef.value && !props.selfHandle) {
     inputManager = new InputManager(engine, {
       zoomStep: props.zoomStep,
       selfHandle: false,
       zoomMode: props.zoomMode,
-      viewportSize: { width: rectWidth.value, height: rectHeight.value },
+      viewportSize: { width: props.width, height: props.height },
       contentSize: { width: props.canvasWidth, height: props.canvasHeight },
       onCursorChange: (cls) => {
         cursorClass.value = cls
@@ -511,7 +514,7 @@ const paletteCpu = computed<RulerPalette>(() => ({
 // 水平/垂直标尺共享的 props
 const rulerBaseProps = computed(() => ({
   thick: props.thick,
-  scale: ownScale.value,
+  scale: scale.value,
   offset: offset.value,
   palette: paletteCpu.value,
   showReferLine: showReferLine.value,
@@ -523,7 +526,6 @@ const rulerBaseProps = computed(() => ({
 }))
 
 const snapConfig = {
-  enabled: true,
   threshold: props.snapThreshold,
   strength: 0.5
 }
@@ -544,12 +546,10 @@ const context: RulerContext = {
 provide(RulerContextKey, context)
 
 // === 计算属性 ===
-// rectWidth / rectHeight 已在变换引擎区域声明
-
 const rectStyle = computed(() => ({
   background: paletteCpu.value.bgColor,
-  width: rectWidth.value + 'px',
-  height: rectHeight.value + 'px',
+  width: props.width + 'px',
+  height: props.height + 'px',
   left: 0,
   top: 0
 }))
@@ -614,16 +614,14 @@ const onCornerClick = (): void => {
 }
 
 const toolbarState = computed(() => ({
-  scale: ownScale.value,
+  scale: scale.value,
   offset: offset.value,
   zoomMode: props.zoomMode,
   showReferLine: showReferLine.value
 }))
 
-const setZoomMode = (mode: ZoomMode): void => {
-  if (inputManager) {
-    inputManager.setZoomMode(mode)
-  }
+function setZoomMode(mode: ZoomMode): void {
+  inputManager?.setZoomMode(mode)
 }
 
 const zoomToPreset = (preset: number): Promise<void> =>
