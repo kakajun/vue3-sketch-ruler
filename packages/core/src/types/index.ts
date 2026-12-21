@@ -8,6 +8,13 @@ export interface Point {
   y: number
 }
 
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 // 缩放原点模式
 export type ZoomMode = 'pointer' | 'viewport-center' | 'content-center'
 
@@ -27,14 +34,12 @@ export interface RulerPalette {
   labelColor: string
   guideLineColor: string
   guideLineLockedColor: string
+  /** 参考线样式（CSS border-style，如 dashed / solid / dotted），默认 dashed */
+  guideLineStyle?: string
   hoverBg: string
   hoverColor: string
   borderColor: string
   shadowColor: string
-  guideLineStyle: string
-  guideLineWidth: number
-  labelEnabled: boolean
-  labelPosition: string
 }
 
 // 吸附配置
@@ -55,7 +60,6 @@ export interface SnapTarget {
 export interface TickConfig {
   interval: number
   subdivisions: number
-  showLabel: boolean
   formatLabel?: (value: number) => string
 }
 

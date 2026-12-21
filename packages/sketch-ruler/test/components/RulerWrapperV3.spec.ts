@@ -422,3 +422,48 @@ describe('RulerWrapperV3 line boundary deletion', () => {
     expect(wrapper.emitted('deleteLine')![0]).toEqual(['v-1'])
   })
 })
+
+describe('RulerWrapperV3 guideLineStyle', () => {
+  const palette = {
+    bgColor: '#f6f7f9',
+    tickColor: '#BABBBC',
+    labelColor: '#7D8694',
+    guideLineColor: '#51d6a9',
+    guideLineLockedColor: '#d4d7dc',
+    hoverBg: '#000',
+    hoverColor: '#fff',
+    borderColor: '#eeeeef',
+    shadowColor: '#e9f7fe'
+  }
+
+  it('should use dashed style by default', () => {
+    // 未指定 guideLineStyle 时保持默认虚线
+    const wrapper = mountRulerWrapper({
+      lines: [{ id: 'h-1', orientation: 'h', position: 100, visible: true, locked: false }]
+    })
+    const lineEl = wrapper.find('.line').element as HTMLElement
+    expect(lineEl.style.borderBottomStyle).toBe('dashed')
+  })
+
+  it('should apply custom guideLineStyle to horizontal lines', () => {
+    // 传入 guideLineStyle 时应应用到水平参考线
+    const wrapper = mountRulerWrapper({
+      palette: { ...palette, guideLineStyle: 'solid' },
+      lines: [{ id: 'h-1', orientation: 'h', position: 100, visible: true, locked: false }]
+    })
+    const lineEl = wrapper.find('.line').element as HTMLElement
+    expect(lineEl.style.borderBottomStyle).toBe('solid')
+    expect(lineEl.style.borderBottomColor).toBe('rgb(81, 214, 169)')
+  })
+
+  it('should apply custom guideLineStyle to vertical lines', () => {
+    // 传入 guideLineStyle 时应应用到垂直参考线
+    const wrapper = mountRulerWrapper({
+      vertical: true,
+      palette: { ...palette, guideLineStyle: 'dotted' },
+      lines: [{ id: 'v-1', orientation: 'v', position: 100, visible: true, locked: false }]
+    })
+    const lineEl = wrapper.find('.line').element as HTMLElement
+    expect(lineEl.style.borderLeftStyle).toBe('dotted')
+  })
+})

@@ -4,7 +4,7 @@
  * 零 DOM 依赖，所有 DOM 操作由外部回调处理
  */
 
-import { createMatrix, fromTransform, multiply, invert, type Matrix6 } from './matrix'
+import { fromTransform, type Matrix6 } from './matrix'
 import { toWorldPoint, toScreenPoint } from './coordinate'
 
 export interface TransformState {
@@ -106,13 +106,7 @@ export class TransformEngine {
       this.targetState.y = t.y
     }
 
-    if (!this.enableAnimation) {
-      this.currentState = { ...this.targetState }
-      this.updateMatrix()
-      this.notify()
-    } else {
-      this.scheduleUpdate()
-    }
+    this.settle()
   }
 
   /** 相对平移 */
@@ -121,13 +115,7 @@ export class TransformEngine {
     this.targetState.x += dx
     this.targetState.y += dy
 
-    if (!this.enableAnimation) {
-      this.currentState = { ...this.targetState }
-      this.updateMatrix()
-      this.notify()
-    } else {
-      this.scheduleUpdate()
-    }
+    this.settle()
   }
 
   /**
@@ -153,19 +141,12 @@ export class TransformEngine {
     this.targetState.y = originY - (originY - this.targetState.y) * scaleRatio
     this.targetState.scale = newScale
 
-    if (!this.enableAnimation) {
-      this.currentState = { ...this.targetState }
-      this.updateMatrix()
-      this.notify()
-    } else {
-      this.scheduleUpdate()
-    }
+    this.settle()
   }
 
   /** 缩放至目标比例 */
   zoomTo(scale: number, originX: number, originY: number): void {
-    const dScale = this.clampScale(scale) - this.targetState.scale
-    this.zoomBy(dScale, originX, originY)
+    this.zoomBy(scale - this.targetState.scale, originX, originY)
   }
 
   /** 屏幕坐标 → 世界坐标 */
@@ -214,6 +195,17 @@ export class TransformEngine {
     this.matrix = fromTransform(this.currentState.scale, this.currentState.x, this.currentState.y)
   }
 
+  /** 同步提交目标状态；启用动画时改为调度帧循环 */
+  private settle(): void {
+    if (!this.enableAnimation) {
+      this.currentState = { ...this.targetState }
+      this.updateMatrix()
+      this.notify()
+    } else {
+      this.scheduleUpdate()
+    }
+  }
+
   private scheduleUpdate(): void {
     if (this.destroyed) return
     this.pendingTransform = true
@@ -231,9 +223,7 @@ export class TransformEngine {
     this.pendingTransform = false
 
     if (!this.enableAnimation) {
-      this.currentState = { ...this.targetState }
-      this.updateMatrix()
-      this.notify()
+      this.settle()
       return
     }
 
@@ -247,19 +237,13 @@ export class TransformEngine {
         this.currentState = { ...this.targetState }
         break
       }
-      case 'ease-out': {
-        // 按时间而非帧数消耗剩余距离：k = 1 - e^(-Δt/τ)，τ = duration/3
-        // 保证动画总时长 ≈ animationDuration 且不随帧率浮动；空闲后首帧 dt 兜底 16ms，不会跳变
-        const tau = this.animationDuration / 3 / 1000
-        const k = 1 - Math.exp(-dt / tau)
-        this.currentState.x = this.lerp(this.currentState.x, this.targetState.x, k)
-        this.currentState.y = this.lerp(this.currentState.y, this.targetState.y, k)
-        this.currentState.scale = this.lerp(this.currentState.scale, this.targetState.scale, k)
-        break
-      }
+      case 'ease-out':
       case 'exponential': {
-        // s_new = s_old + (s_target - s_old) * (1 - e^(-Δt/τ))
-        const tau = this.timeConstant / 1000
+        // 按时间而非帧数消耗剩余距离：k = 1 - e^(-Δt/τ)
+        // ease-out：τ = duration/3，保证总时长 ≈ animationDuration；exponential：τ = timeConstant
+        const tau =
+          (this.animationMode === 'ease-out' ? this.animationDuration / 3 : this.timeConstant) /
+          1000
         const k = 1 - Math.exp(-dt / tau)
         this.currentState.x = this.lerp(this.currentState.x, this.targetState.x, k)
         this.currentState.y = this.lerp(this.currentState.y, this.targetState.y, k)
@@ -277,26 +261,13 @@ export class TransformEngine {
         const h = dt / steps
 
         for (let i = 0; i < steps; i++) {
-          // x 轴
-          const ax =
-            omega2 * (this.targetState.x - this.currentState.x) -
-            2 * zeta * omega * this.velocity.x
-          this.velocity.x += ax * h
-          this.currentState.x += this.velocity.x * h
-
-          // y 轴
-          const ay =
-            omega2 * (this.targetState.y - this.currentState.y) -
-            2 * zeta * omega * this.velocity.y
-          this.velocity.y += ay * h
-          this.currentState.y += this.velocity.y * h
-
-          // scale
-          const as =
-            omega2 * (this.targetState.scale - this.currentState.scale) -
-            2 * zeta * omega * this.velocity.scale
-          this.velocity.scale += as * h
-          this.currentState.scale += this.velocity.scale * h
+          for (const key of ['x', 'y', 'scale'] as const) {
+            const accel =
+              omega2 * (this.targetState[key] - this.currentState[key]) -
+              2 * zeta * omega * this.velocity[key]
+            this.velocity[key] += accel * h
+            this.currentState[key] += this.velocity[key] * h
+          }
         }
         break
       }

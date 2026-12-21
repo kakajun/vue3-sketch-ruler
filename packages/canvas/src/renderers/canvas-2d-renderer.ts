@@ -1,4 +1,4 @@
-import type { Renderer, Rect, RulerRenderPayload } from './types'
+import { inferScaleOffset, type Renderer, type Rect, type RulerRenderPayload } from './types'
 import type { RulerPalette } from '@sketch-ruler/core'
 import { OffscreenRulerCache } from './offscreen-ruler-cache'
 import { LabelCache } from './label-cache'
@@ -17,19 +17,18 @@ export class Canvas2DRenderer implements Renderer {
   private offscreenCache = new OffscreenRulerCache()
   private labelCache = new LabelCache()
 
-  render(ctx: CanvasRenderingContext2D, items: RulerRenderPayload[], viewportRect: Rect): void {
+  render(ctx: CanvasRenderingContext2D, items: RulerRenderPayload[], _viewportRect: Rect): void {
     for (const item of items) {
-      if (item.type === 'ruler') {
-        this.renderRuler(ctx, item, viewportRect)
-      }
+      this.renderRuler(ctx, item)
     }
   }
 
-  private renderRuler(
-    ctx: CanvasRenderingContext2D,
-    payload: RulerRenderPayload,
-    _viewportRect: Rect
-  ): void {
+  private applyBaseTransform(ctx: CanvasRenderingContext2D, ratio: number): void {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.scale(ratio, ratio)
+  }
+
+  private renderRuler(ctx: CanvasRenderingContext2D, payload: RulerRenderPayload): void {
     const {
       marks,
       vertical,
@@ -43,8 +42,7 @@ export class Canvas2DRenderer implements Renderer {
       showShadowText
     } = payload
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.scale(ratio, ratio)
+    this.applyBaseTransform(ctx, ratio)
     ctx.clearRect(0, 0, width, height)
 
     // 1. 离屏缓存绘制静态部分（背景 + 刻度线）
@@ -55,13 +53,7 @@ export class Canvas2DRenderer implements Renderer {
     if (shadowLength && marks.length > 0) {
       const shadowX = shadowStart ?? 0
       // 从 marks 推断 scale 和 offset：position = value * scale + offset
-      const firstMark = marks[0]
-      const secondMark = marks.find((m) => m.value !== firstMark.value) ?? firstMark
-      const scale =
-        secondMark && secondMark.value !== firstMark.value
-          ? (secondMark.position - firstMark.position) / (secondMark.value - firstMark.value)
-          : 1
-      const offset = firstMark.position - firstMark.value * scale
+      const { scale, offset } = inferScaleOffset(marks)
 
       const screenStart = shadowX * scale + offset
       const screenLength = shadowLength * scale
@@ -147,8 +139,7 @@ export class Canvas2DRenderer implements Renderer {
     }
 
     // 恢复基础变换，供后续 item 复用
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.scale(ratio, ratio)
+    this.applyBaseTransform(ctx, ratio)
   }
 
   private renderShadowText(

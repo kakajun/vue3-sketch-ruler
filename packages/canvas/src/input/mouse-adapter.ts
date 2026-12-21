@@ -30,10 +30,10 @@ export class MouseAdapter {
     this.container = container
     this.callbacks = callbacks
 
-    this.boundWheel = this.handleWheel.bind(this)
-    this.boundMouseDown = this.handleMouseDown.bind(this)
-    this.boundMouseMove = this.handleMouseMove.bind(this)
-    this.boundMouseUp = this.handleMouseUp.bind(this)
+    this.boundWheel = (e) => this.callbacks.onWheel?.(e, normalizeWheel(e))
+    this.boundMouseDown = (e) => this.callbacks.onMouseDown?.(e)
+    this.boundMouseMove = (e) => this.callbacks.onMouseMove?.(e)
+    this.boundMouseUp = (e) => this.callbacks.onMouseUp?.(e)
     this.boundMouseEnter = () => this.callbacks.onMouseEnter?.()
     this.boundMouseLeave = () => this.callbacks.onMouseLeave?.()
   }
@@ -60,22 +60,5 @@ export class MouseAdapter {
     document.removeEventListener('mouseup', this.boundMouseUp)
     this.container.removeEventListener('mouseenter', this.boundMouseEnter)
     this.container.removeEventListener('mouseleave', this.boundMouseLeave)
-  }
-
-  private handleWheel(e: WheelEvent): void {
-    const normalized = normalizeWheel(e)
-    this.callbacks.onWheel?.(e, normalized)
-  }
-
-  private handleMouseDown(e: MouseEvent): void {
-    this.callbacks.onMouseDown?.(e)
-  }
-
-  private handleMouseMove(e: MouseEvent): void {
-    this.callbacks.onMouseMove?.(e)
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    this.callbacks.onMouseUp?.(e)
   }
 }

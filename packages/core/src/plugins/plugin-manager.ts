@@ -16,6 +16,15 @@ interface RendererRegistration {
   renderer: RulerRenderer
 }
 
+type SyncHookName =
+  | 'afterZoom'
+  | 'afterPan'
+  | 'onSnap'
+  | 'onLineCreate'
+  | 'onLineDelete'
+  | 'onLineMove'
+type CancelableHookName = 'beforeZoom' | 'beforePan'
+
 /**
  * PluginManager - 插件生命周期管理与钩子分发
  * M4 W18：支持 before/after 类钩子、自定义渲染器注册、优先级、错误隔离
@@ -75,7 +84,7 @@ export class PluginManager {
     return { ...base, api: this.api }
   }
 
-  private safeCall(fn: () => void, pluginName: string, hookName: string): void {
+  private safeCall(fn: () => void): void {
     try {
       fn()
     } catch {
@@ -83,11 +92,7 @@ export class PluginManager {
     }
   }
 
-  private async safeCallAsync(
-    fn: () => void | Promise<void>,
-    pluginName: string,
-    hookName: string
-  ): Promise<void> {
+  private async safeCallAsync(fn: () => void | Promise<void>): Promise<void> {
     try {
       await fn()
     } catch {
@@ -95,90 +100,66 @@ export class PluginManager {
     }
   }
 
-  async beforeZoom(ctx: BeforeZoomContext): Promise<boolean> {
-    let cancelled = false
-    const cancel = (): void => {
-      cancelled = true
-    }
-    const context = this.getContext({ ...ctx, cancel })
-
+  private dispatch<K extends SyncHookName>(hook: K, ctx: object): void {
+    const context = this.getContext(ctx)
     for (const plugin of this.plugins) {
-      if (plugin.beforeZoom) {
-        await this.safeCallAsync(() => plugin.beforeZoom!(context), plugin.name, 'beforeZoom')
+      const fn = plugin[hook] as unknown as ((context: typeof context) => void) | undefined
+      if (fn) {
+        this.safeCall(() => fn.call(plugin, context))
+      }
+    }
+  }
+
+  private async dispatchCancelable(hook: CancelableHookName, ctx: object): Promise<boolean> {
+    let cancelled = false
+    const context = this.getContext({
+      ...ctx,
+      cancel: () => {
+        cancelled = true
+      }
+    })
+    for (const plugin of this.plugins) {
+      const fn = plugin[hook] as unknown as
+        | ((context: typeof context) => void | Promise<void>)
+        | undefined
+      if (fn) {
+        await this.safeCallAsync(() => fn.call(plugin, context))
         if (cancelled) return false
       }
     }
     return true
+  }
+
+  beforeZoom(ctx: BeforeZoomContext): Promise<boolean> {
+    return this.dispatchCancelable('beforeZoom', ctx)
   }
 
   afterZoom(ctx: AfterZoomContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.afterZoom) {
-        this.safeCall(() => plugin.afterZoom!(context), plugin.name, 'afterZoom')
-      }
-    }
+    this.dispatch('afterZoom', ctx)
   }
 
-  async beforePan(ctx: BeforePanContext): Promise<boolean> {
-    let cancelled = false
-    const cancel = (): void => {
-      cancelled = true
-    }
-    const context = this.getContext({ ...ctx, cancel })
-
-    for (const plugin of this.plugins) {
-      if (plugin.beforePan) {
-        await this.safeCallAsync(() => plugin.beforePan!(context), plugin.name, 'beforePan')
-        if (cancelled) return false
-      }
-    }
-    return true
+  beforePan(ctx: BeforePanContext): Promise<boolean> {
+    return this.dispatchCancelable('beforePan', ctx)
   }
 
   afterPan(ctx: AfterPanContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.afterPan) {
-        this.safeCall(() => plugin.afterPan!(context), plugin.name, 'afterPan')
-      }
-    }
+    this.dispatch('afterPan', ctx)
   }
 
   onSnap(ctx: OnSnapContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.onSnap) {
-        this.safeCall(() => plugin.onSnap!(context), plugin.name, 'onSnap')
-      }
-    }
+    this.dispatch('onSnap', ctx)
   }
 
   onLineCreate(ctx: OnLineContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.onLineCreate) {
-        this.safeCall(() => plugin.onLineCreate!(context), plugin.name, 'onLineCreate')
-      }
-    }
+    this.dispatch('onLineCreate', ctx)
   }
 
   onLineDelete(ctx: OnLineContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.onLineDelete) {
-        this.safeCall(() => plugin.onLineDelete!(context), plugin.name, 'onLineDelete')
-      }
-    }
+    this.dispatch('onLineDelete', ctx)
   }
 
   onLineMove(ctx: OnLineMoveContext): void {
-    const context = this.getContext(ctx)
-    for (const plugin of this.plugins) {
-      if (plugin.onLineMove) {
-        this.safeCall(() => plugin.onLineMove!(context), plugin.name, 'onLineMove')
-      }
-    }
+    this.dispatch('onLineMove', ctx)
   }
 
   // === 渲染器管理 ===

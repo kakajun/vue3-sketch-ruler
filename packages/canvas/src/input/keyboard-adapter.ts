@@ -9,6 +9,15 @@ export interface KeyboardAdapterCallbacks {
   onShortcut?: (combo: KeyCombo, e: KeyboardEvent) => void
 }
 
+/** 特殊键名归一化映射 */
+const KEY_ALIASES: Record<string, string> = {
+  ' ': 'space',
+  '+': 'plus',
+  '-': 'minus',
+  _: 'minus', // Shift + '-'
+  '=': 'equal'
+}
+
 export class KeyboardAdapter {
   private callbacks: KeyboardAdapterCallbacks
   private boundKeyDown: (e: KeyboardEvent) => void
@@ -58,11 +67,7 @@ export class KeyboardAdapter {
 
     let key = e.key.toLowerCase()
     // 规范化特殊键名
-    if (key === ' ') key = 'space'
-    if (key === '+') key = 'plus'
-    if (key === '-') key = 'minus'
-    if (key === '_') key = 'minus' // Shift + '-'
-    if (key === '=') key = 'equal'
+    key = KEY_ALIASES[key] ?? key
 
     parts.push(key)
     return parts.join('+')

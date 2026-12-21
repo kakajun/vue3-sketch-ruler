@@ -189,16 +189,18 @@ export class SelectoEngine {
   private createOverlay(): HTMLElement {
     const div = document.createElement('div')
     div.classList.add('selecto-overlay')
-    div.style.position = 'fixed'
-    div.style.pointerEvents = 'none'
-    div.style.zIndex = '999999'
-    div.style.border = '1px solid rgba(66, 153, 225, 0.8)'
-    div.style.background = 'rgba(66, 153, 225, 0.15)'
-    div.style.boxSizing = 'border-box'
-    div.style.left = '0px'
-    div.style.top = '0px'
-    div.style.width = '0px'
-    div.style.height = '0px'
+    Object.assign(div.style, {
+      position: 'fixed',
+      pointerEvents: 'none',
+      zIndex: '999999',
+      border: '1px solid rgba(66, 153, 225, 0.8)',
+      background: 'rgba(66, 153, 225, 0.15)',
+      boxSizing: 'border-box',
+      left: '0px',
+      top: '0px',
+      width: '0px',
+      height: '0px'
+    })
     document.body.appendChild(div)
     return div
   }
@@ -314,7 +316,7 @@ export class SelectoEngine {
 
     const dx = e.clientX - this.startX
     const dy = e.clientY - this.startY
-    const dist = Math.sqrt(dx * dx + dy * dy)
+    const dist = Math.hypot(dx, dy)
 
     if (!this.isDragging && dist > CLICK_THRESHOLD) {
       this.isDragging = true
@@ -337,18 +339,47 @@ export class SelectoEngine {
       // 全程基于起始选中集合做 toggle，保证过程中的 select 事件与最终 selectEnd 结果一致
       const hit = this.computeSelection(this.startTarget)
       const next = this.resolveSelection(hit, this.isToggleKeyActive())
-      const added = Array.from(next).filter((s) => !this.selectedTargets.has(s))
-      const removed = Array.from(this.selectedTargets).filter((s) => !next.has(s))
+      const diff = this.diffSelection(next)
 
       this.emit('select', {
         inputEvent: e,
-        selected: Array.from(next),
-        added,
-        removed
+        ...diff
       })
 
       this.selectedTargets = next
     }
+  }
+
+  private diffSelection(next: Set<Element>): {
+    selected: Element[]
+    added: Element[]
+    removed: Element[]
+  } {
+    return {
+      selected: Array.from(next),
+      added: Array.from(next).filter((s) => !this.selectedTargets.has(s)),
+      removed: Array.from(this.selectedTargets).filter((s) => !next.has(s))
+    }
+  }
+
+  private commitSelection(
+    next: Set<Element>,
+    base: Omit<SelectoSelectEndEvent, 'selected' | 'added' | 'removed'>
+  ): void {
+    const diff = this.diffSelection(next)
+    this.selectedTargets = next
+    this.emit('selectEnd', { ...base, ...diff })
+  }
+
+  private applyToggle(target: Element, toggle: boolean): Set<Element> {
+    if (!toggle) return new Set([target])
+    const next = new Set(this.selectedTargets)
+    if (next.has(target)) {
+      next.delete(target)
+    } else {
+      next.add(target)
+    }
+    return next
   }
 
   /**
@@ -404,7 +435,7 @@ export class SelectoEngine {
 
     const dx = e.clientX - this.startX
     const dy = e.clientY - this.startY
-    const dist = Math.sqrt(dx * dx + dy * dy)
+    const dist = Math.hypot(dx, dy)
     const elapsed = Date.now() - this.startTime
     const isClick = !this.isDragging && dist <= CLICK_THRESHOLD && elapsed <= CLICK_TIME_THRESHOLD
 
@@ -414,11 +445,8 @@ export class SelectoEngine {
       this.handleDragEnd(e)
     } else {
       // 非点击也非拖拽（可能是被 stop 或者超时），清理状态
-      this.emit('selectEnd', {
+      this.commitSelection(this.selectedTargets, {
         inputEvent: e,
-        selected: Array.from(this.selectedTargets),
-        added: [],
-        removed: [],
         isDragStart: false,
         isDragStartEnd: false,
         clickCount: this.clickCount
@@ -430,38 +458,19 @@ export class SelectoEngine {
 
   private handleClickSelect(e: MouseEvent): void {
     const clicked = this.pickTopmost(e.clientX, e.clientY)
-
     const toggle = this.isToggleKeyActive()
-    let nextSelected: Set<Element>
 
+    let nextSelected: Set<Element>
     if (clicked) {
-      if (toggle) {
-        nextSelected = new Set(this.selectedTargets)
-        if (nextSelected.has(clicked)) {
-          nextSelected.delete(clicked)
-        } else {
-          nextSelected.add(clicked)
-        }
-      } else {
-        nextSelected = new Set([clicked])
-      }
+      nextSelected = this.applyToggle(clicked, toggle)
+    } else if (toggle) {
+      nextSelected = new Set(this.selectedTargets)
     } else {
-      if (!toggle) {
-        nextSelected = new Set()
-      } else {
-        nextSelected = new Set(this.selectedTargets)
-      }
+      nextSelected = new Set()
     }
 
-    const added = Array.from(nextSelected).filter((s) => !this.selectedTargets.has(s))
-    const removed = Array.from(this.selectedTargets).filter((s) => !nextSelected.has(s))
-    this.selectedTargets = nextSelected
-
-    this.emit('selectEnd', {
+    this.commitSelection(nextSelected, {
       inputEvent: this.startInputEvent ?? e,
-      selected: Array.from(this.selectedTargets),
-      added,
-      removed,
       isDragStart: true,
       isDragStartEnd: true,
       clickCount: this.clickCount
@@ -473,15 +482,8 @@ export class SelectoEngine {
     const hit = this.computeSelection(this.startTarget)
     const finalSelected = this.resolveSelection(hit, this.isToggleKeyActive())
 
-    const added = Array.from(finalSelected).filter((s) => !this.selectedTargets.has(s))
-    const removed = Array.from(this.selectedTargets).filter((s) => !finalSelected.has(s))
-    this.selectedTargets = finalSelected
-
-    this.emit('selectEnd', {
+    this.commitSelection(finalSelected, {
       inputEvent: e,
-      selected: Array.from(this.selectedTargets),
-      added,
-      removed,
       isDragStart: false,
       isDragStartEnd: false,
       clickCount: this.clickCount
@@ -514,29 +516,8 @@ export class SelectoEngine {
 
   /** 程序化点击选中某个目标 */
   clickTarget(inputEvent: MouseEvent, target: Element): void {
-    const toggle = this.isToggleKeyActive()
-    let nextSelected: Set<Element>
-
-    if (toggle) {
-      nextSelected = new Set(this.selectedTargets)
-      if (nextSelected.has(target)) {
-        nextSelected.delete(target)
-      } else {
-        nextSelected.add(target)
-      }
-    } else {
-      nextSelected = new Set([target])
-    }
-
-    const added = Array.from(nextSelected).filter((s) => !this.selectedTargets.has(s))
-    const removed = Array.from(this.selectedTargets).filter((s) => !nextSelected.has(s))
-    this.selectedTargets = nextSelected
-
-    this.emit('selectEnd', {
+    this.commitSelection(this.applyToggle(target, this.isToggleKeyActive()), {
       inputEvent,
-      selected: Array.from(this.selectedTargets),
-      added,
-      removed,
       isDragStart: true,
       isDragStartEnd: true,
       clickCount: 1

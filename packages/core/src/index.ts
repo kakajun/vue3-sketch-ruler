@@ -6,6 +6,8 @@ export type {
   ScaleMark,
   TickConfig,
   Point,
+  Rect,
+  SnapTarget,
   BeforeZoomContext,
   AfterZoomContext,
   BeforePanContext,
@@ -43,7 +45,7 @@ export {
   fitRect,
   getZoomOrigin
 } from './engine/coordinate'
-export type { Point as CoordinatePoint, Rect } from './engine/coordinate'
+export type { Point as CoordinatePoint } from './engine/coordinate'
 
 export { TransformEngine } from './engine/transform-engine'
 export type {
@@ -92,7 +94,6 @@ export type {
 // 吸附引擎
 export { SnapEngine, computeEquidistantTargets } from './snap/snap-engine'
 export type {
-  SnapTarget,
   SnapResult,
   SnapRule,
   SnapContext,

@@ -5,11 +5,10 @@
  */
 
 import type { ScaleMark } from '@sketch-ruler/core'
-import type { RulerRenderPayload } from './types'
+import { inferScaleOffset, type RulerRenderPayload } from './types'
 
 export class OffscreenRulerCache {
   private canvas: HTMLCanvasElement | null = null
-  private ctx: CanvasRenderingContext2D | null = null
   private lastFingerprint = ''
 
   /**
@@ -47,7 +46,6 @@ export class OffscreenRulerCache {
     this.canvas.height = Math.round(height * ratio)
 
     const ctx = this.canvas.getContext('2d')!
-    this.ctx = ctx
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.scale(ratio, ratio)
@@ -110,16 +108,7 @@ export class OffscreenRulerCache {
     const density = marks.length > 1 ? marks[1].value - marks[0].value : 0
 
     // 从 marks 推断 scale 和 offset，确保缩放/平移变化时缓存失效
-    let scale = 1
-    let offset = 0
-    if (marks.length >= 2) {
-      const first = marks[0]
-      const second = marks.find((m) => m.value !== first.value) ?? marks[1]
-      if (second && second.value !== first.value) {
-        scale = (second.position - first.position) / (second.value - first.value)
-        offset = first.position - first.value * scale
-      }
-    }
+    const { scale, offset } = inferScaleOffset(marks)
 
     // ratio 必须纳入指纹：离屏画布物理尺寸为 width * ratio，dpr 变化后必须重建
     return `${thick}:${palette.bgColor}:${palette.tickColor}:${palette.labelColor}:${vertical}:${width}:${height}:${ratio}:${density}:${scale.toFixed(4)}:${offset.toFixed(2)}`
@@ -128,7 +117,6 @@ export class OffscreenRulerCache {
   /** 清空缓存 */
   clear(): void {
     this.canvas = null
-    this.ctx = null
     this.lastFingerprint = ''
   }
 }

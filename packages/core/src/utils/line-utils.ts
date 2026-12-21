@@ -56,7 +56,8 @@ export function computeLineStyle(
   scale: number,
   offset: number,
   vertical: boolean,
-  guideLineColor: string
+  guideLineColor: string,
+  guideLineStyle = 'dashed'
 ): LineStyle {
   const pos = line.position * scale + offset
   const cursor = line.locked ? 'default' : vertical ? 'ns-resize' : 'ew-resize'
@@ -66,7 +67,7 @@ export function computeLineStyle(
       top: '0',
       height: '100vh',
       width: '1px',
-      borderLeft: `1px dashed ${guideLineColor}`,
+      borderLeft: `1px ${guideLineStyle} ${guideLineColor}`,
       cursor
     }
   }
@@ -75,7 +76,7 @@ export function computeLineStyle(
     left: '0',
     width: '100vw',
     height: '1px',
-    borderBottom: `1px dashed ${guideLineColor}`,
+    borderBottom: `1px ${guideLineStyle} ${guideLineColor}`,
     cursor
   }
 }

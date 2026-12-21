@@ -4,10 +4,19 @@
  * 底层事件由 MouseAdapter 封装，滚轮标准化由 WheelNormalizer 处理
  */
 
-import { getZoomOrigin, type TransformEngine, type ZoomMode } from '@sketch-ruler/core'
+import {
+  fitRect,
+  getZoomOrigin,
+  type TransformEngine,
+  type ZoomMode
+} from '@sketch-ruler/core'
 import { MouseAdapter, type MouseAdapterCallbacks } from './mouse-adapter'
 import { KeyboardAdapter } from './keyboard-adapter'
-import { getZoomDelta } from './wheel-normalizer'
+import {
+  getZoomDeltaFromNormalized,
+  normalizeWheel,
+  type NormalizedWheel
+} from './wheel-normalizer'
 import type { KeyCombo } from './keyboard-adapter'
 
 /**
@@ -63,7 +72,6 @@ export class InputManager {
 
   private isSpacePressed = false
   private isDragging = false
-  private dragStart = { x: 0, y: 0 }
   private lastMouse = { x: 0, y: 0 }
   private isHovered = false
 
@@ -184,7 +192,7 @@ export class InputManager {
     this.zoomMode = mode
   }
 
-  private handleWheel(e: WheelEvent): void {
+  private handleWheel(e: WheelEvent, normalized: NormalizedWheel): void {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
       const parent = this.container?.parentElement
@@ -205,7 +213,7 @@ export class InputManager {
       // 滚轮缩放采用 rAF 累积器模式：一帧内所有滚轮事件只处理一次
       // 增量经 normalizeWheel 归一化为像素，抹平 Chrome(100) / Firefox 行模式(3→120) / 页模式(→800) 的量纲差异；
       // 按连续增量累加而非「事件次数」，触控板高频小增量也不会缩放过快
-      this.pendingWheelDelta += getZoomDelta(e, WHEEL_SENSITIVITY)
+      this.pendingWheelDelta += getZoomDeltaFromNormalized(normalized, WHEEL_SENSITIVITY)
 
       if (this.wheelRafId === null) {
         this.wheelRafId = requestAnimationFrame(() => {
@@ -237,7 +245,7 @@ export class InputManager {
    * 若不转发，ctrl + 滚轮会触发浏览器缩放整个页面
    */
   handleExternalWheel(e: WheelEvent): void {
-    this.handleWheel(e)
+    this.handleWheel(e, normalizeWheel(e))
   }
 
   private handleShortcut(combo: KeyCombo, e: KeyboardEvent): void {
@@ -245,79 +253,41 @@ export class InputManager {
 
     const centerX = this.viewportSize.width / 2
     const centerY = this.viewportSize.height / 2
-
-    const execute = (fn: () => void | Promise<void>): void => {
-      void fn()
-    }
+    const zoomAroundCenter = (action: () => void, to: number): Promise<void> =>
+      this.executeZoom(action, this.engine.getState().scale, to, centerX, centerY)
 
     switch (combo) {
       case 'ctrl+0': {
         e.preventDefault()
-        execute(() =>
-          this.executeZoom(
-            () => this.engine.zoomTo(1, centerX, centerY),
-            this.engine.getState().scale,
-            1,
-            centerX,
-            centerY
-          )
-        )
+        void zoomAroundCenter(() => this.engine.zoomTo(1, centerX, centerY), 1)
         break
       }
-      case 'ctrl+minus': {
-        e.preventDefault()
-        const from = this.engine.getState().scale
-        const to = from - this.zoomStep
-        execute(() =>
-          this.executeZoom(
-            () => this.engine.zoomBy(-this.zoomStep, centerX, centerY),
-            from,
-            to,
-            centerX,
-            centerY
-          )
-        )
-        break
-      }
+      case 'ctrl+minus':
       case 'ctrl+equal':
       case 'ctrl+plus': {
         e.preventDefault()
-        const from = this.engine.getState().scale
-        const to = from + this.zoomStep
-        execute(() =>
-          this.executeZoom(
-            () => this.engine.zoomBy(this.zoomStep, centerX, centerY),
-            from,
-            to,
-            centerX,
-            centerY
-          )
+        const dir = combo === 'ctrl+minus' ? -1 : 1
+        void zoomAroundCenter(
+          () => this.engine.zoomBy(dir * this.zoomStep, centerX, centerY),
+          this.engine.getState().scale + dir * this.zoomStep
         )
         break
       }
       case 'ctrl+1': {
         e.preventDefault()
-        // Fit to viewport：缩放至内容适配视口，留 5% 边距
-        // 简化实现：重置到初始居中状态
-        const vw = this.viewportSize.width
-        const vh = this.viewportSize.height
-        const cw = this.contentSize.width
-        const ch = this.contentSize.height
+        // Fit to viewport：缩放至内容适配视口，四周留 5% 边距
+        const { width: vw, height: vh } = this.viewportSize
+        const { width: cw, height: ch } = this.contentSize
         if (vw > 0 && vh > 0 && cw > 0 && ch > 0) {
-          const scaleX = (vw * 0.9) / cw
-          const scaleY = (vh * 0.9) / ch
-          const newScale = Math.min(scaleX, scaleY)
-          const newX = (vw - cw * newScale) / 2
-          const newY = (vh - ch * newScale) / 2
-          const from = this.engine.getState().scale
-          execute(() =>
-            this.executeZoom(
-              () => this.engine.setTransform({ scale: newScale, x: newX, y: newY }),
-              from,
-              newScale,
-              centerX,
-              centerY
-            )
+          const fit = fitRect(
+            { x: 0, y: 0, width: cw, height: ch },
+            { x: 0, y: 0, width: vw, height: vh },
+            'contain',
+            0.1
+          )
+          void zoomAroundCenter(
+            () => this.engine.setTransform({ scale: fit.scale, x: fit.x, y: fit.y }),
+            fit.scale
           )
         }
         break
@@ -346,7 +316,6 @@ export class InputManager {
   private handleMouseDown(e: MouseEvent): void {
     if (this.isSpacePressed && e.button === 0) {
       this.isDragging = true
-      this.dragStart = { x: e.clientX, y: e.clientY }
       this.lastMouse = { x: e.clientX, y: e.clientY }
       e.preventDefault()
       this.notifyCursorChange()

@@ -6,15 +6,14 @@ export const TICK_CONFIGS: Array<TickConfig & { maxScale: number }> = [
     maxScale: 0.2,
     interval: 500,
     subdivisions: 5,
-    showLabel: true,
     formatLabel: (v) => `${Math.round(v / 1000)}k`
   },
-  { maxScale: 0.5, interval: 200, subdivisions: 4, showLabel: true },
-  { maxScale: 1.0, interval: 100, subdivisions: 5, showLabel: true },
-  { maxScale: 2.0, interval: 50, subdivisions: 5, showLabel: true },
-  { maxScale: 5.0, interval: 20, subdivisions: 4, showLabel: true },
-  { maxScale: 10.0, interval: 10, subdivisions: 5, showLabel: true },
-  { maxScale: Infinity, interval: 5, subdivisions: 5, showLabel: true }
+  { maxScale: 0.5, interval: 200, subdivisions: 4 },
+  { maxScale: 1.0, interval: 100, subdivisions: 5 },
+  { maxScale: 2.0, interval: 50, subdivisions: 5 },
+  { maxScale: 5.0, interval: 20, subdivisions: 4 },
+  { maxScale: 10.0, interval: 10, subdivisions: 5 },
+  { maxScale: Infinity, interval: 5, subdivisions: 5 }
 ]
 
 const HYSTERESIS_UP = 1.1 // 升级滞后：阈值 * 1.1

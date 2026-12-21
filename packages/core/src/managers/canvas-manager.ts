@@ -58,11 +58,7 @@ export class CanvasManager {
   }
 
   private notify(): void {
-    const state: CanvasManagerState = {
-      canvases: [...this.canvases],
-      activeId: this.activeId
-    }
-    this.listeners.forEach((cb) => cb(state))
+    this.listeners.forEach((cb) => cb(this.getState()))
   }
 
   onUpdate(cb: (state: CanvasManagerState) => void): () => void {
@@ -114,16 +110,19 @@ export class CanvasManager {
   }
 
   switchCanvas(canvasId: string): void {
-    if (!this.canvases.some((c) => c.id === canvasId)) return
+    const target = this.canvases.find((c) => c.id === canvasId)
+    if (!target) return
     const current = this.activeCanvas
     if (current && current.id !== canvasId) {
       this.captureThumbnail(current.id)
     }
     this.activeId = canvasId
-    const target = this.canvases.find((c) => c.id === canvasId)
-    if (target) {
-      target.thumbnail = null
-    }
+    target.thumbnail = null
+    this.notify()
+  }
+
+  private updateCanvas(canvasId: string, patch: Partial<CanvasState>): void {
+    this.canvases = this.canvases.map((c) => (c.id === canvasId ? { ...c, ...patch } : c))
     this.notify()
   }
 
@@ -131,13 +130,11 @@ export class CanvasManager {
     canvasId: string,
     updates: Partial<Pick<CanvasState, 'scale' | 'offsetX' | 'offsetY' | 'name'>>
   ): void {
-    this.canvases = this.canvases.map((c) => (c.id === canvasId ? { ...c, ...updates } : c))
-    this.notify()
+    this.updateCanvas(canvasId, updates)
   }
 
   updateCanvasLines(canvasId: string, lines: GuideLine[]): void {
-    this.canvases = this.canvases.map((c) => (c.id === canvasId ? { ...c, lines: [...lines] } : c))
-    this.notify()
+    this.updateCanvas(canvasId, { lines: [...lines] })
   }
 
   registerTemplate(name: string, template: CanvasTemplate): void {

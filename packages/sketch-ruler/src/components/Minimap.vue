@@ -8,7 +8,6 @@
       @pointerdown="handleCanvasPointerDown"
     />
     <div
-      ref="viewportRef"
       class="minimap-viewport"
       :style="viewportStyle"
       @pointerdown="handleViewportPointerDown"
@@ -45,7 +44,6 @@ const emit = defineEmits<{
 }>()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-const viewportRef = ref<HTMLElement | null>(null)
 const dragging = ref(false)
 const dragRect = ref({ left: 0, top: 0, width: 0, height: 0 })
 
@@ -137,8 +135,7 @@ function drawMinimap(): void {
   const s = miniScale.value
   const cw = props.contentWidth * s
   const ch = props.contentHeight * s
-  const ox = (w - cw) / 2
-  const oy = (h - ch) / 2
+  const { x: ox, y: oy } = contentOffset.value
 
   ctx.strokeStyle = '#e0e0e0'
   ctx.lineWidth = 1
@@ -159,7 +156,7 @@ watch(
   () => {
     drawMinimap()
   },
-  { deep: true, flush: 'post' }
+  { flush: 'post' }
 )
 
 onMounted(() => {
@@ -179,18 +176,13 @@ function handleClickAt(clientX: number, clientY: number): void {
 }
 
 function handleCanvasPointerDown(e: PointerEvent): void {
-  if (!canPan()) {
-    // 不能平移时，pointerup 再判断是否为 click
-    startDrag(e, 'canvas', false)
-    return
-  }
-  startDrag(e, 'canvas', true)
+  // 不能平移时仍跟踪拖拽，pointerup 再判断是否为 click
+  startDrag(e, 'canvas', canPan())
 }
 
 function handleViewportPointerDown(e: PointerEvent): void {
   e.stopPropagation()
-  if (!canPan()) return
-  startDrag(e, 'viewport', true)
+  if (canPan()) startDrag(e, 'viewport', true)
 }
 
 function startDrag(e: PointerEvent, source: 'canvas' | 'viewport', canMove: boolean): void {
@@ -205,7 +197,6 @@ function startDrag(e: PointerEvent, source: 'canvas' | 'viewport', canMove: bool
 
   let accDx = 0
   let accDy = 0
-  let hasMoved = false
   let skipClick = false
 
   let pendingTargetX = startViewportX
@@ -232,9 +223,6 @@ function startDrag(e: PointerEvent, source: 'canvas' | 'viewport', canMove: bool
 
     if (Math.abs(accDx) > 3 || Math.abs(accDy) > 3) {
       skipClick = true
-      if (!hasMoved && canMove) {
-        hasMoved = true
-      }
     }
 
     if (canMove) {

@@ -4,7 +4,7 @@
  * 核心计算逻辑已迁移至 @sketch-ruler/core，此处仅保留 Vue 响应式包装
  */
 
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, type Ref } from 'vue'
 import {
   computeScaleMarks,
   getTickConfig,
@@ -43,17 +43,6 @@ export function useRulerScale(options: RulerScaleOptions) {
     showMinorTicks
   } = options
 
-  // 滞后带状态：维护当前刻度配置索引，避免临界振荡
-  const currentIdx = ref(0)
-
-  watch(
-    scale,
-    (s) => {
-      currentIdx.value = applyHysteresis(currentIdx.value, s)
-    },
-    { immediate: true }
-  )
-
   const ticks = computed<ScaleMark[]>(() => {
     return computeScaleMarks({
       scale: scale.value,
@@ -65,10 +54,7 @@ export function useRulerScale(options: RulerScaleOptions) {
     })
   })
 
-  return {
-    ticks,
-    currentConfig: computed<TickConfig>(() => getTickConfig(scale.value))
-  }
+  return { ticks }
 }
 
 // 从 core 重新导出纯函数（保持向后兼容）

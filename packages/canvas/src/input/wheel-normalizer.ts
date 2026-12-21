@@ -46,12 +46,21 @@ export function normalizeWheel(event: WheelEvent): NormalizedWheel {
 }
 
 /**
- * 获取滚轮事件的标准化缩放增量
+ * 由已归一化的滚轮增量计算缩放增量
  * 用于 Ctrl+滚轮缩放场景，返回值已做方向归一化
  */
-export function getZoomDelta(event: WheelEvent, sensitivity = 0.001): number {
-  const normalized = normalizeWheel(event)
+export function getZoomDeltaFromNormalized(
+  normalized: NormalizedWheel,
+  sensitivity = 0.001
+): number {
   // 优先使用 deltaY，若 deltaY 为 0 则使用 deltaX（触控板水平滚动手势）
   const rawDelta = normalized.deltaY !== 0 ? normalized.deltaY : normalized.deltaX
   return -rawDelta * sensitivity
+}
+
+/**
+ * 获取滚轮事件的标准化缩放增量
+ */
+export function getZoomDelta(event: WheelEvent, sensitivity = 0.001): number {
+  return getZoomDeltaFromNormalized(normalizeWheel(event), sensitivity)
 }

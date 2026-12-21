@@ -63,11 +63,7 @@ const palette: RulerPalette = {
   hoverBg: 'transparent',
   hoverColor: '#000',
   borderColor: '#eeeeef',
-  shadowColor: '#e9f7fe',
-  guideLineStyle: 'dashed',
-  guideLineWidth: 1,
-  labelEnabled: true,
-  labelPosition: 'end'
+  shadowColor: '#e9f7fe'
 }
 
 const marks: ScaleMark[] = [

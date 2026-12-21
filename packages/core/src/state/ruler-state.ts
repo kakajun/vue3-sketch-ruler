@@ -38,10 +38,7 @@ export function createDefaultState(): RulerState {
       hoverColor: '#fff',
       borderColor: '#eeeeef',
       shadowColor: '#e9f7fe',
-      guideLineStyle: 'dashed',
-      guideLineWidth: 1,
-      labelEnabled: true,
-      labelPosition: 'end'
+      guideLineStyle: 'dashed'
     },
     snapConfig: {
       enabled: true,
@@ -72,11 +69,11 @@ export function produceState(current: RulerState, action: RulerAction): RulerSta
     }
 
     case 'moveLine': {
-      const idx = current.lines.findIndex((l) => l.id === action.id)
-      if (idx === -1) return current
-      const updated = [...current.lines]
-      updated[idx] = { ...updated[idx], position: action.position }
-      return { ...current, lines: updated }
+      return produceState(current, {
+        type: 'updateLine',
+        id: action.id,
+        updates: { position: action.position }
+      })
     }
 
     case 'updateLine': {

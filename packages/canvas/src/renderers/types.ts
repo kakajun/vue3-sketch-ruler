@@ -1,12 +1,6 @@
-import type { ScaleMark, RulerPalette } from '@sketch-ruler/core'
+import type { ScaleMark, RulerPalette, Rect } from '@sketch-ruler/core'
 
-/** 视口矩形 */
-export interface Rect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+export type { Rect } from '@sketch-ruler/core'
 
 /** 标尺渲染载荷 */
 export interface RulerRenderPayload {
@@ -29,6 +23,18 @@ export interface RulerRenderPayload {
 }
 
 export type RenderItem = RulerRenderPayload
+
+/**
+ * 从刻度标记反推 scale / offset（position = value * scale + offset）
+ */
+export function inferScaleOffset(marks: ScaleMark[]): { scale: number; offset: number } {
+  const first = marks[0]
+  if (!first) return { scale: 1, offset: 0 }
+  const second = marks.find((m) => m.value !== first.value)
+  if (!second) return { scale: 1, offset: first.position - first.value }
+  const scale = (second.position - first.position) / (second.value - first.value)
+  return { scale, offset: first.position - first.value * scale }
+}
 
 /** 渲染器抽象接口 */
 export interface Renderer {

@@ -11,7 +11,7 @@
     </div>
     <div v-show="showReferLine && !renderLinesInCanvas" class="lines">
       <div
-        v-for="line in displayLines"
+        v-for="line in lines"
         :key="line.id"
         class="line"
         :class="{ active: activeLineId === line.id }"
@@ -29,7 +29,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, toRef } from 'vue'
+import type { CSSProperties } from 'vue'
 import type { RulerPalette } from '../state/ruler-context'
 import type { GuideLine } from '../state/ruler-context'
 import { useRulerScale } from '../composables/useRulerScale'
@@ -87,11 +88,46 @@ const rulerStyle = computed(() => ({
   [props.vertical ? 'borderRight' : 'borderBottom']: `1px solid ${props.palette.borderColor}`
 }))
 
-const displayLines = computed(() => props.lines)
-
 // === 已存在参考线交互 ===
 const activeLineId = ref<string | null>(null)
 const draggingLinePos = ref<number | null>(null)
+
+// 当前方向主轴的世界坐标 → 标尺容器屏幕坐标
+const toScreenPos = (worldPos: number): number =>
+  worldPos * props.scale + (props.vertical ? props.offset.x : props.offset.y)
+const isOutOfCanvas = (pos: number): boolean =>
+  pos < 0 || pos > (props.vertical ? props.canvasWidth : props.canvasHeight)
+const isOverRuler = (screenPos: number): boolean => screenPos <= props.thick
+// 吸附到最近主刻度（基于当前缩放级别的刻度间隔，不依赖可见刻度数组）
+const snapToTick = (pos: number): number => {
+  const snapThreshold = 10 / props.scale
+  const interval = getTickConfig(props.scale).interval
+  const gridPos = Math.round(pos / interval) * interval
+  return Math.abs(pos - gridPos) < snapThreshold ? gridPos : pos
+}
+// 参考线/预览线的方向无关样式
+const axisStyle = (pos: number, crossSize: string, extra: CSSProperties = {}): CSSProperties => {
+  const border = `1px ${props.palette.guideLineStyle ?? 'dashed'} ${props.palette.guideLineColor}`
+  return props.vertical
+    ? { left: `${pos}px`, top: 0, height: crossSize, width: '1px', borderLeft: border, ...extra }
+    : { top: `${pos}px`, left: 0, width: crossSize, height: '1px', borderBottom: border, ...extra }
+}
+// 拖拽期间挂在 document 上的监听统一由 AbortController 管理，组件卸载时可一次性清理
+let dragAbort: AbortController | null = null
+function beginDrag(): AbortSignal {
+  dragAbort?.abort()
+  dragAbort = new AbortController()
+  return dragAbort.signal
+}
+function endDrag(): void {
+  dragAbort?.abort()
+  dragAbort = null
+}
+function startDocDrag(onMove: (e: MouseEvent) => void, onUp: () => void): void {
+  const signal = beginDrag()
+  document.addEventListener('mousemove', onMove, { signal })
+  document.addEventListener('mouseup', onUp, { signal })
+}
 
 // 缩放期间临时禁用参考线交互，防止滚轮事件被参考线拦截导致页面缩放
 const isInScale = ref(false)
@@ -104,18 +140,6 @@ const deactivateAfterDelay = (): void => {
     isInScale.value = false
     scaleTimer = null
   }, 150)
-}
-
-// 拖拽期间挂在 document 上的监听统一由 AbortController 管理，组件卸载时可一次性清理
-let dragAbort: AbortController | null = null
-function beginDrag(): AbortSignal {
-  dragAbort?.abort()
-  dragAbort = new AbortController()
-  return dragAbort.signal
-}
-function endDrag(): void {
-  dragAbort?.abort()
-  dragAbort = null
 }
 
 watch(
@@ -137,11 +161,8 @@ function handleLineLeave(): void {
 
 function lineLabelText(line: GuideLine): string {
   if (activeLineId.value === line.id && draggingLinePos.value !== null) {
-    const limit = props.vertical ? props.canvasWidth : props.canvasHeight
-    const isOutOfCanvas = draggingLinePos.value < 0 || draggingLinePos.value > limit
-    const screenPos = draggingLinePos.value * props.scale + (props.vertical ? props.offset.x : props.offset.y)
-    const isOverRuler = screenPos <= props.thick
-    if (isOutOfCanvas || isOverRuler) {
+    const pos = draggingLinePos.value
+    if (isOutOfCanvas(pos) || isOverRuler(toScreenPos(pos))) {
       return props.deleteLabel
     }
   }
@@ -164,31 +185,12 @@ function handleLineMouseDown(line: GuideLine, e: MouseEvent): void {
     const currentMouse = props.vertical
       ? moveEvent.clientX - rect.left
       : moveEvent.clientY - rect.top
-    const delta = (currentMouse - startMouse) / props.scale
-    let newPos = startPos + delta
+    const newPos = snapToTick(startPos + (currentMouse - startMouse) / props.scale)
 
-    // 吸附到最近主刻度（基于当前缩放级别的刻度间隔，不依赖可见刻度数组）
-    const snapThreshold = 10 / props.scale
-    const interval = getTickConfig(props.scale).interval
-    const gridPos = Math.round(newPos / interval) * interval
-    const dist = Math.abs(newPos - gridPos)
-    if (dist < snapThreshold) {
-      newPos = gridPos
-    }
-
-    // 越界检测：记录是否拖出画布外，等鼠标放开时再删除
-    const limit = props.vertical ? props.canvasWidth : props.canvasHeight
-    const isOutOfCanvas = newPos < 0 || newPos > limit
-
-    // 标尺区域检测：参考线被拖回到标尺区域（屏幕位置 ≤ thick）也应删除
-    const screenPos = newPos * props.scale + (props.vertical ? props.offset.x : props.offset.y)
-    const isOverRuler = screenPos <= props.thick
-
-    shouldDelete = isOutOfCanvas || isOverRuler
-
+    // 越界/拖回标尺区域时，等鼠标放开时再删除；位置始终更新，让线可以跟随鼠标移出画布
+    shouldDelete = isOutOfCanvas(newPos) || isOverRuler(toScreenPos(newPos))
     draggingLinePos.value = newPos
 
-    // 始终更新位置，让线可以跟随鼠标移出画布
     emit('updateLine', line.id, Math.round(newPos))
   }
 
@@ -201,9 +203,7 @@ function handleLineMouseDown(line: GuideLine, e: MouseEvent): void {
     draggingLinePos.value = null
   }
 
-  const signal = beginDrag()
-  document.addEventListener('mousemove', onMove, { signal })
-  document.addEventListener('mouseup', onUp, { signal })
+  startDocDrag(onMove, onUp)
 }
 
 // === M3 W12: 拖拽创建参考线 + 吸附预览 ===
@@ -211,26 +211,7 @@ const isCreatingLine = ref(false)
 const previewScreenPos = ref(0)
 const previewWorldPos = ref(0)
 
-const previewStyle = computed(() => {
-  const pos = previewScreenPos.value
-  const border = `1px dashed ${props.palette.guideLineColor}`
-  if (props.vertical) {
-    return {
-      left: `${pos}px`,
-      top: 0,
-      height: '100%',
-      width: '1px',
-      borderLeft: border
-    }
-  }
-  return {
-    top: `${pos}px`,
-    left: 0,
-    width: '100%',
-    height: '1px',
-    borderBottom: border
-  }
-})
+const previewStyle = computed(() => axisStyle(previewScreenPos.value, '100%'))
 
 function handlePointerDown(e: MouseEvent): void {
   if (props.lockLine) return
@@ -248,10 +229,7 @@ function handlePointerDown(e: MouseEvent): void {
     if (isCreatingLine.value) {
       // 如果拖拽距离很小（< 3px），视为点击直接创建；否则按最终位置创建
       const worldPos = previewWorldPos.value
-      const limit = props.vertical ? props.canvasWidth : props.canvasHeight
-      const screenPos = previewScreenPos.value
-      const isOverRuler = screenPos <= props.thick
-      if (worldPos >= 0 && worldPos <= limit && !isOverRuler) {
+      if (!isOutOfCanvas(worldPos) && !isOverRuler(previewScreenPos.value)) {
         emit('addLine', {
           orientation: props.vertical ? 'v' : 'h',
           position: Math.round(worldPos),
@@ -264,9 +242,7 @@ function handlePointerDown(e: MouseEvent): void {
     isCreatingLine.value = false
   }
 
-  const signal = beginDrag()
-  document.addEventListener('mousemove', onMove, { signal })
-  document.addEventListener('mouseup', onUp, { signal })
+  startDocDrag(onMove, onUp)
 }
 
 function updatePreview(e: MouseEvent): void {
@@ -277,52 +253,21 @@ function updatePreview(e: MouseEvent): void {
 
   // 参考线创建需要另一方向的 offset（水平标尺创建水平线需 Y 偏移，垂直标尺创建垂直线需 X 偏移）
   const canvasOffset = props.vertical ? props.offset.x : props.offset.y
-
-  // 基础世界坐标：screenPos 是相对于标尺的坐标，需减去 thick 转换到画布坐标系
-  let worldPos = (screenPos - canvasOffset) / props.scale
-
-  // 吸附检测：吸附到最近主刻度（基于当前缩放级别的刻度间隔，不依赖可见刻度数组）
-  const snapThreshold = 10 / props.scale // 10 像素转换为世界坐标
-  const interval = getTickConfig(props.scale).interval
-  const gridPos = Math.round(worldPos / interval) * interval
-  const dist = Math.abs(worldPos - gridPos)
-
-  if (dist < snapThreshold) {
-    worldPos = gridPos
-  }
+  const worldPos = snapToTick((screenPos - canvasOffset) / props.scale)
 
   // 转回标尺容器坐标系，让预览线跟随鼠标/吸附位置
   previewScreenPos.value = worldPos * props.scale + canvasOffset
   previewWorldPos.value = worldPos
 }
 
-const lineStyle = (line: GuideLine) => {
-  const canvasOffset = props.vertical ? props.offset.x : props.offset.y
-  const pos = line.position * props.scale + canvasOffset
-  const cursor =
-    line.locked || props.lockLine ? 'default' : props.vertical ? 'ew-resize' : 'ns-resize'
-  const pointerEvents: 'auto' | 'none' =
-    line.locked || props.lockLine || isInScale.value ? 'none' : 'auto'
-  if (props.vertical) {
-    return {
-      left: `${pos}px`,
-      top: 0,
-      height: '100vh',
-      width: '1px',
-      borderLeft: `1px dashed ${props.palette.guideLineColor}`,
-      cursor,
-      pointerEvents
-    }
-  }
-  return {
-    top: `${pos}px`,
-    left: 0,
-    width: '100vw',
-    height: '1px',
-    borderBottom: `1px dashed ${props.palette.guideLineColor}`,
+const lineStyle = (line: GuideLine): CSSProperties => {
+  const locked = line.locked || props.lockLine
+  const cursor = locked ? 'default' : props.vertical ? 'ew-resize' : 'ns-resize'
+  const pointerEvents: 'auto' | 'none' = locked || isInScale.value ? 'none' : 'auto'
+  return axisStyle(toScreenPos(line.position), props.vertical ? '100vh' : '100vw', {
     cursor,
     pointerEvents
-  }
+  })
 }
 
 // === 接入 useRulerScale + Canvas2DRenderer ===
@@ -331,20 +276,14 @@ const viewportSize = computed(() => ({
   height: props.height
 }))
 
-const scaleRef = computed(() => props.scale)
-const offsetRef = computed(() => ({
-  x: props.vertical ? 0 : props.offset.x,
-  y: props.vertical ? props.offset.y : 0
-}))
-
 const canvasSizeRef = computed(() => props.canvasSize ?? Infinity)
 const showMinorTicksRef = computed(() => props.showMinorTicks ?? false)
 
 const { ticks } = useRulerScale({
   thick: props.thick,
   viewportSize,
-  scale: scaleRef,
-  offset: offsetRef,
+  scale: toRef(props, 'scale'),
+  offset: toRef(props, 'offset'),
   vertical: props.vertical,
   canvasSize: canvasSizeRef,
   showMinorTicks: showMinorTicksRef

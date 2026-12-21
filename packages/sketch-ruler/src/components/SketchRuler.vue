@@ -21,25 +21,15 @@
     <!-- 水平标尺 -->
     <RulerWrapperV3
       v-show="showRuler"
+      v-bind="rulerBaseProps"
       :style="{ width: rectWidth + 'px' }"
       :vertical="false"
       :width="width"
       :height="thick"
-      :thick="thick"
-      :scale="ownScale"
-      :offset="offset"
       :lines="horizontalLines"
-      :palette="paletteCpu"
-      :show-refer-line="showReferLine"
       :shadow-start="shadow.x"
       :shadow-length="shadow.width"
-      :render-lines-in-canvas="false"
       :canvas-size="canvasWidth"
-      :show-minor-ticks="showMinorTicks"
-      :canvas-width="canvasWidth"
-      :canvas-height="canvasHeight"
-      :delete-label="deleteLabel"
-      :lock-line="lockLine"
       @add-line="handleAddLine"
       @update-line="handleUpdateLine"
       @delete-line="handleDeleteLine"
@@ -48,25 +38,15 @@
     <!-- 垂直标尺 -->
     <RulerWrapperV3
       v-show="showRuler"
+      v-bind="rulerBaseProps"
       :style="{ height: rectHeight + 'px' }"
       :vertical="true"
       :width="thick"
       :height="height"
-      :thick="thick"
-      :scale="ownScale"
-      :offset="offset"
       :lines="verticalLines"
-      :palette="paletteCpu"
-      :show-refer-line="showReferLine"
       :shadow-start="shadow.y"
       :shadow-length="shadow.height"
-      :render-lines-in-canvas="false"
       :canvas-size="canvasHeight"
-      :show-minor-ticks="showMinorTicks"
-      :canvas-width="canvasWidth"
-      :canvas-height="canvasHeight"
-      :delete-label="deleteLabel"
-      :lock-line="lockLine"
       @add-line="handleAddLine"
       @update-line="handleUpdateLine"
       @delete-line="handleDeleteLine"
@@ -167,6 +147,8 @@ const emit = defineEmits([
   'update:lockLine',
   'onCornerClick'
 ])
+
+const NOOP = (): void => {}
 
 // === 变换引擎 ===
 const rectWidth = computed(() => props.width)
@@ -296,7 +278,7 @@ onMounted(() => {
             from,
             to,
             center: { x: originX, y: originY },
-            cancel: () => {}
+            cancel: NOOP
           })
         },
         afterZoom: (from, to, originX, originY) => {
@@ -312,7 +294,7 @@ onMounted(() => {
           return await pluginManager.beforePan({
             offset: { ...offset.value },
             delta: { x: dx, y: dy },
-            cancel: () => {}
+            cancel: NOOP
           })
         },
         afterPan: (dx, dy) => {
@@ -518,15 +500,26 @@ const paletteCpu = computed<RulerPalette>(() => ({
   labelColor: '#7D8694',
   guideLineColor: '#51d6a9',
   guideLineLockedColor: '#d4d7dc',
+  guideLineStyle: 'dashed',
   hoverBg: 'transparent',
   hoverColor: '#000',
   borderColor: '#eeeeef',
   shadowColor: '#e9f7fe',
-  guideLineStyle: 'dashed',
-  guideLineWidth: 1,
-  labelEnabled: true,
-  labelPosition: 'end',
   ...props.palette
+}))
+
+// 水平/垂直标尺共享的 props
+const rulerBaseProps = computed(() => ({
+  thick: props.thick,
+  scale: ownScale.value,
+  offset: offset.value,
+  palette: paletteCpu.value,
+  showReferLine: showReferLine.value,
+  showMinorTicks: props.showMinorTicks,
+  canvasWidth: props.canvasWidth,
+  canvasHeight: props.canvasHeight,
+  deleteLabel: props.deleteLabel,
+  lockLine: props.lockLine
 }))
 
 const snapConfig = {
@@ -583,37 +576,37 @@ const getPointerOrigin = (): { x: number; y: number } => {
   return { x: rect.width / 2, y: rect.height / 2 }
 }
 
-const zoomIn = async (): Promise<void> => {
+/** 统一的缩放流程：beforeZoom 钩子 → 应用缩放 → afterZoom 钩子 */
+const applyZoom = async (
+  computeTo: (from: number) => number,
+  commit: (cx: number, cy: number) => void
+): Promise<void> => {
   const { x: cx, y: cy } = getPointerOrigin()
   const from = scale.value
-  const to = from + props.zoomStep
+  const to = computeTo(from)
   const allowed = await pluginManager.beforeZoom({
     from,
     to,
     center: { x: cx, y: cy },
-    cancel: () => {}
+    cancel: NOOP
   })
   if (allowed) {
-    zoomBy(props.zoomStep, cx, cy)
+    commit(cx, cy)
     pluginManager.afterZoom({ from, to, center: { x: cx, y: cy } })
   }
 }
 
-const zoomOut = async (): Promise<void> => {
-  const { x: cx, y: cy } = getPointerOrigin()
-  const from = scale.value
-  const to = from - props.zoomStep
-  const allowed = await pluginManager.beforeZoom({
-    from,
-    to,
-    center: { x: cx, y: cy },
-    cancel: () => {}
-  })
-  if (allowed) {
-    zoomBy(-props.zoomStep, cx, cy)
-    pluginManager.afterZoom({ from, to, center: { x: cx, y: cy } })
-  }
-}
+const zoomIn = (): Promise<void> =>
+  applyZoom(
+    (s) => s + props.zoomStep,
+    (cx, cy) => zoomBy(props.zoomStep, cx, cy)
+  )
+
+const zoomOut = (): Promise<void> =>
+  applyZoom(
+    (s) => s - props.zoomStep,
+    (cx, cy) => zoomBy(-props.zoomStep, cx, cy)
+  )
 
 const onCornerClick = (): void => {
   showReferLine.value = !showReferLine.value
@@ -633,20 +626,11 @@ const setZoomMode = (mode: ZoomMode): void => {
   }
 }
 
-const zoomToPreset = async (preset: number): Promise<void> => {
-  const { x: cx, y: cy } = getPointerOrigin()
-  const from = scale.value
-  const allowed = await pluginManager.beforeZoom({
-    from,
-    to: preset,
-    center: { x: cx, y: cy },
-    cancel: () => {}
-  })
-  if (allowed) {
-    zoomTo(preset, cx, cy)
-    pluginManager.afterZoom({ from, to: preset, center: { x: cx, y: cy } })
-  }
-}
+const zoomToPreset = (preset: number): Promise<void> =>
+  applyZoom(
+    () => preset,
+    (cx, cy) => zoomTo(preset, cx, cy)
+  )
 
 // === 暴露 ===
 defineExpose({

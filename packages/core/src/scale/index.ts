@@ -1,5 +1,5 @@
 import type { ScaleMark } from '../types'
-import { TICK_CONFIGS, getTickConfig, applyHysteresis } from './tick-config'
+import { getTickConfig } from './tick-config'
 
 export interface ComputeScaleOptions {
   scale: number
@@ -41,11 +41,13 @@ export function computeScaleMarks(options: ComputeScaleOptions): ScaleMark[] {
   const marks: ScaleMark[] = []
 
   const endNum = canvasSize ?? Infinity
+  const inView = (pos: number, pad = thick): boolean =>
+    pos >= -thick && pos <= viewportSize + pad
 
   for (let major = firstMajor; major <= renderEnd; major += interval) {
     // 主刻度
     const screenPos = major * scale + offset
-    if (screenPos >= -thick && screenPos <= viewportSize + thick) {
+    if (inView(screenPos)) {
       // 仅在世界坐标 [0, endNum] 范围内显示标签
       // 当离 endNum 太近时隐藏标签，避免与 endNum 刻度标签重叠
       const showLabel =
@@ -70,7 +72,7 @@ export function computeScaleMarks(options: ComputeScaleOptions): ScaleMark[] {
       for (let i = 1; i < subdivisions; i++) {
         const subValue = major + i * subInterval
         const subScreenPos = subValue * scale + offset
-        if (subScreenPos >= -thick && subScreenPos <= viewportSize + thick) {
+        if (inView(subScreenPos)) {
           marks.push({
             position: subScreenPos,
             length: thick * 0.3,
@@ -87,7 +89,7 @@ export function computeScaleMarks(options: ComputeScaleOptions): ScaleMark[] {
     const hasEndNum = marks.some((m) => m.isMajor && m.value === endNum)
     if (!hasEndNum) {
       const endScreenPos = endNum * scale + offset
-      if (endScreenPos >= -thick && endScreenPos <= viewportSize + thick * 2) {
+      if (inView(endScreenPos, thick * 2)) {
         marks.push({
           position: endScreenPos,
           length: thick * 0.6,
@@ -104,4 +106,4 @@ export function computeScaleMarks(options: ComputeScaleOptions): ScaleMark[] {
   return marks
 }
 
-export { TICK_CONFIGS, getTickConfig, applyHysteresis }
+export { TICK_CONFIGS, getTickConfig, applyHysteresis } from './tick-config'

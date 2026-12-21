@@ -5,19 +5,9 @@
  */
 
 import type { Matrix6 } from './matrix'
-import type { ZoomMode } from '../types'
+import type { Point, Rect, ZoomMode } from '../types'
 
-export interface Point {
-  x: number
-  y: number
-}
-
-export interface Rect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+export type { Point, Rect } from '../types'
 
 /**
  * 屏幕坐标 → 世界坐标
@@ -81,24 +71,16 @@ export function getZoomOrigin(options: {
 }): Point {
   const { mode, viewportSize, contentSize, offset, scale, pointerPosition } = options
 
-  switch (mode) {
-    case 'viewport-center': {
-      return { x: viewportSize.width / 2, y: viewportSize.height / 2 }
-    }
-    case 'content-center': {
-      return {
-        x: offset.x + (contentSize.width * scale) / 2,
-        y: offset.y + (contentSize.height * scale) / 2
-      }
-    }
-    case 'pointer':
-    default: {
-      if (pointerPosition) {
-        return { x: pointerPosition.x, y: pointerPosition.y }
-      }
-      return { x: viewportSize.width / 2, y: viewportSize.height / 2 }
+  if (mode === 'content-center') {
+    return {
+      x: offset.x + (contentSize.width * scale) / 2,
+      y: offset.y + (contentSize.height * scale) / 2
     }
   }
+  if (mode === 'pointer' && pointerPosition) {
+    return { x: pointerPosition.x, y: pointerPosition.y }
+  }
+  return { x: viewportSize.width / 2, y: viewportSize.height / 2 }
 }
 
 /**
