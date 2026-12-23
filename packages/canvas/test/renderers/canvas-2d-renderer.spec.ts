@@ -239,6 +239,31 @@ describe('Canvas2DRenderer 标签渲染', () => {
     expect(labelTransform?.[5]).toBeCloseTo(-3)
   })
 
+  it('阴影先于刻度绘制，阴影区域内的主刻度保持可见', () => {
+    const renderer = new Canvas2DRenderer()
+    const mainCtx = createMockCtx()
+
+    renderer.render(
+      mainCtx as unknown as CanvasRenderingContext2D,
+      [createPayload({ shadowStart: 20, shadowLength: 30 })],
+      { x: 0, y: 0, width: 400, height: 16 }
+    )
+
+    // 阴影填充（横向：x=20, y=0）
+    const shadowCall = mainCtx.fillRect.mock.calls.find(
+      (call) => call[0] === 20 && call[1] === 0 && call[2] === 30 && call[3] === 16
+    )
+    expect(shadowCall).toBeDefined()
+    // 离屏刻度（首次 drawImage）必须在阴影之后绘制，否则会被阴影盖住
+    const offscreenDraw = mainCtx.drawImage.mock.calls[0]
+    expect(offscreenDraw).toBeDefined()
+    const shadowIndex = mainCtx.fillRect.mock.invocationCallOrder[
+      mainCtx.fillRect.mock.calls.indexOf(shadowCall!)
+    ]
+    const offscreenIndex = mainCtx.drawImage.mock.invocationCallOrder[0]
+    expect(shadowIndex).toBeLessThan(offscreenIndex)
+  })
+
   it('destroy 后清空离屏与标签缓存', () => {
     const renderer = new Canvas2DRenderer()
     const mainCtx = createMockCtx()

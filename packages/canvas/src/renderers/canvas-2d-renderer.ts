@@ -46,11 +46,13 @@ export class Canvas2DRenderer implements Renderer {
     this.applyBaseTransform(ctx, ratio)
     ctx.clearRect(0, 0, width, height)
 
-    // 1. 离屏缓存绘制静态部分（背景 + 刻度线）
-    this.offscreenCache.drawStatic(ctx, marks, payload)
+    // 1. 背景（必须先于阴影与刻度绘制）
+    ctx.fillStyle = palette.bgColor
+    ctx.fillRect(0, 0, width, height)
 
-    // 2. 阴影区域（动态，不缓存）
+    // 2. 阴影区域（动态，不缓存；必须在刻度线之前绘制，否则会盖住阴影内的刻度）
     const shadowTextPositions: number[] = []
+    let shadowTextPos: { start: number; end: number } | null = null
     if (shadowLength && marks.length > 0) {
       const shadowX = shadowStart ?? 0
       // 从 marks 推断 scale 和 offset：position = value * scale + offset
@@ -68,16 +70,32 @@ export class Canvas2DRenderer implements Renderer {
         }
 
         if (showShadowText) {
-          this.renderShadowText(ctx, shadowX, screenStart, thick, vertical, palette, false)
-          const shadowEnd = shadowX + shadowLength
-          const screenEnd = shadowEnd * scale + offset
-          this.renderShadowText(ctx, shadowEnd, screenEnd, thick, vertical, palette, true)
+          const screenEnd = (shadowX + shadowLength) * scale + offset
+          shadowTextPos = { start: screenStart, end: screenEnd }
           shadowTextPositions.push(screenStart, screenEnd)
         }
       }
     }
 
-    // 3. 标签：走 LabelCache 位图贴图，避免每帧 fillText / measureText
+    // 3. 离屏缓存绘制静态刻度线（置于阴影之上，保证阴影区域内的主刻度仍可见）
+    this.offscreenCache.drawStatic(ctx, marks, payload)
+
+    // 4. 阴影文字
+    if (shadowTextPos && shadowLength) {
+      const shadowX = shadowStart ?? 0
+      this.renderShadowText(ctx, shadowX, shadowTextPos.start, thick, vertical, palette, false)
+      this.renderShadowText(
+        ctx,
+        shadowX + shadowLength,
+        shadowTextPos.end,
+        thick,
+        vertical,
+        palette,
+        true
+      )
+    }
+
+    // 5. 标签：走 LabelCache 位图贴图，避免每帧 fillText / measureText
     const labelFont = `${Math.max(11, Math.floor(thick * 0.5) + 2)}px ${LABEL_FONT_FAMILY}`
     for (const mark of marks) {
       if (!mark.isMajor || !mark.label) continue

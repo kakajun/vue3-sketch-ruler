@@ -51,10 +51,8 @@ export class OffscreenRulerCache {
     ctx.scale(ratio, ratio)
     ctx.clearRect(0, 0, width, height)
 
-    // 背景
-    ctx.fillStyle = palette.bgColor
-    ctx.fillRect(0, 0, width, height)
-
+    // 仅绘制刻度线，背景透明：背景与阴影需按层级在目标画布先绘制，
+    // 否则不透明的背景会盖住阴影，或阴影盖住刻度线
     // 刻度线（简约风格：只画主刻度，与 master 分支保持一致）
     ctx.strokeStyle = palette.tickColor
     ctx.lineWidth = 1
