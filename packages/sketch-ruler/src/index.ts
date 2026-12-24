@@ -26,6 +26,22 @@ export type {
   RulerRenderer,
   RulerState,
   RulerAction,
+  PluginApi,
+  PluginContext,
+  PluginStateSnapshot,
+  JSONSchemaType,
+  JSONSchema,
+  PluginToolExample,
+  PluginToolContext,
+  PluginToolDefinition,
+  PluginAIMetadata,
+  AIToolDescriptor,
+  PluginManifest,
+  PluginToolErrorCode,
+  PluginToolValidationIssue,
+  PluginToolError,
+  PluginToolResult,
+  PluginAIContext,
   ZoomMode
 } from '@sketch-ruler/core'
 
@@ -40,7 +56,12 @@ export { useSnapDetection } from './composables/useSnapDetection'
 export { RulerContextKey } from './state/ruler-context'
 export { InputManager } from '@sketch-ruler/canvas'
 export { CanvasManager, BUILTIN_TEMPLATES } from '@sketch-ruler/core'
-export { definePlugin } from './plugins'
+export {
+  definePlugin,
+  defineTool,
+  createCoreToolsPlugin,
+  CORE_TOOLS_PLUGIN_NAME
+} from './plugins'
 
 // 组件导出
 export { SketchRuler, Minimap }

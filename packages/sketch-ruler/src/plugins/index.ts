@@ -1,5 +1,12 @@
 // 从 @sketch-ruler/core 重新导出（保持向后兼容）
-export { PluginManager } from '@sketch-ruler/core'
+export {
+  PluginManager,
+  CORE_TOOLS_PLUGIN_NAME,
+  createCoreToolsPlugin,
+  defineTool,
+  normalizeToolSchema,
+  validateToolArguments
+} from '@sketch-ruler/core'
 export type {
   SketchRulerPlugin,
   RulerRenderer,
@@ -16,7 +23,21 @@ export type {
   Point,
   SnapTarget,
   PluginApi,
-  PluginContext
+  PluginContext,
+  PluginStateSnapshot,
+  JSONSchemaType,
+  JSONSchema,
+  PluginToolExample,
+  PluginToolContext,
+  PluginToolDefinition,
+  PluginAIMetadata,
+  AIToolDescriptor,
+  PluginManifest,
+  PluginToolErrorCode,
+  PluginToolValidationIssue,
+  PluginToolError,
+  PluginToolResult,
+  PluginAIContext
 } from '@sketch-ruler/core'
 
 import type { SketchRulerPlugin } from '@sketch-ruler/core'
@@ -27,6 +48,16 @@ import type { SketchRulerPlugin } from '@sketch-ruler/core'
  * const myPlugin = definePlugin((options: { color: string }) => ({
  *   name: 'my-plugin',
  *   priority: 10,
+ *   description: 'Highlights guides with the configured color',
+ *   ai: { whenToUse: 'When the user wants colored guide lines' },
+ *   tools: [
+ *     defineTool<{ position: number }>({
+ *       name: 'add_highlight',
+ *       description: 'Add a highlighted guide line',
+ *       parameters: { type: 'object', properties: { position: { type: 'number' } }, required: ['position'] },
+ *       handler: (args) => ({ position: args.position })
+ *     })
+ *   ],
  *   beforeZoom(ctx) {}
  * }))
  */

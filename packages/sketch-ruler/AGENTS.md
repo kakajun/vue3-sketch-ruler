@@ -11,8 +11,9 @@
 - `SketchRuler` 主组件（含标尺、画布、参考线）
 - `Minimap` 缩略图组件
 - Vue 组合式函数（composables）
-- Vue 侧插件入口（`definePlugin`）
+- Vue 侧插件入口（`definePlugin`、`defineTool`、`createCoreToolsPlugin`）
 - 上下文类型与 `RulerContextKey`（`state/ruler-context.ts`，主组件 `provide` 供扩展使用）
+- 主组件 `defineExpose` 的 AI 接口：`getPluginManifests()`、`getAITools()`、`invokeTool(name, args?)`、`getAIContext()`
 
 ### SketchRuler 关键 Props
 

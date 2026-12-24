@@ -142,17 +142,143 @@ export interface OnLineMoveContext extends OnLineContext {
   to: number
 }
 
+// 插件状态快照
+export interface PluginStateSnapshot {
+  scale: number
+  offset: Point
+  lines: GuideLine[]
+}
+
 // 插件 API
 export interface PluginApi {
-  getState: () => {
-    scale: number
-    offset: { x: number; y: number }
-    lines: GuideLine[]
-  }
+  getState: () => PluginStateSnapshot
   zoomBy: (dScale: number, originX: number, originY: number) => void
   zoomTo: (targetScale: number, originX: number, originY: number) => void
   panBy: (dx: number, dy: number) => void
   setTransform: (t: { scale?: number; x?: number; y?: number }) => void
+  /** 可选：新增参考线（由宿主组件提供） */
+  addLine?: (line: Omit<GuideLine, 'id'>) => GuideLine | void
+  /** 可选：移动参考线到新位置（由宿主组件提供） */
+  updateLine?: (id: string, position: number) => GuideLine | void
+  /** 可选：删除参考线（由宿主组件提供） */
+  removeLine?: (id: string) => GuideLine | void
+}
+
+// === AI+ 插件能力 ===
+
+export type JSONSchemaType =
+  | 'object'
+  | 'array'
+  | 'string'
+  | 'number'
+  | 'integer'
+  | 'boolean'
+  | 'null'
+
+/** 工具参数的 JSON Schema 子集（零依赖，可直接映射到 function calling / MCP inputSchema） */
+export interface JSONSchema {
+  type?: JSONSchemaType | JSONSchemaType[]
+  title?: string
+  description?: string
+  properties?: Record<string, JSONSchema>
+  required?: string[]
+  items?: JSONSchema
+  enum?: unknown[]
+  default?: unknown
+  minimum?: number
+  maximum?: number
+  minLength?: number
+  maxLength?: number
+  additionalProperties?: boolean | JSONSchema
+}
+
+export interface PluginToolExample {
+  description?: string
+  arguments: Record<string, unknown>
+}
+
+export interface PluginToolContext {
+  api: PluginApi
+  plugin: { name: string; version?: string }
+  tool: string
+}
+
+/** 插件向 AI 暴露的单个可调用工具 */
+export interface PluginToolDefinition {
+  /** 工具名（在插件内唯一，对外限定名为 `${plugin.name}.${name}`） */
+  name: string
+  /** 给 AI 的工具说明：做什么、何时调用、返回什么 */
+  description: string
+  /** 参数 JSON Schema，缺省视为无参数 */
+  parameters?: JSONSchema
+  /** 是否为只读工具（只读工具不会修改画布状态） */
+  readOnly?: boolean
+  /** 调用示例，帮助 AI 构造参数 */
+  examples?: PluginToolExample[]
+  handler: (args: Record<string, unknown>, ctx: PluginToolContext) => unknown | Promise<unknown>
+}
+
+/** 插件的 AI 元信息 */
+export interface PluginAIMetadata {
+  /** 何时使用该插件（场景描述） */
+  whenToUse?: string
+  /** 额外使用说明或约束 */
+  instructions?: string
+  tags?: string[]
+}
+
+/** 提供给 AI 的工具描述（已带插件命名空间） */
+export interface AIToolDescriptor {
+  /** 限定名：`${plugin}.${tool}` */
+  name: string
+  plugin: string
+  pluginVersion?: string
+  tool: string
+  description: string
+  parameters: JSONSchema
+  readOnly: boolean
+  examples?: PluginToolExample[]
+}
+
+/** 插件清单（AI 发现插件能力用） */
+export interface PluginManifest {
+  name: string
+  version?: string
+  priority?: number
+  description?: string
+  ai?: PluginAIMetadata
+  hooks: string[]
+  renderer?: string
+  tools: string[]
+}
+
+export type PluginToolErrorCode =
+  | 'TOOL_NOT_FOUND'
+  | 'AMBIGUOUS_TOOL'
+  | 'INVALID_ARGUMENTS'
+  | 'API_NOT_READY'
+  | 'HANDLER_ERROR'
+
+export interface PluginToolValidationIssue {
+  path: string
+  message: string
+}
+
+export interface PluginToolError {
+  code: PluginToolErrorCode
+  message: string
+  issues?: PluginToolValidationIssue[]
+}
+
+export type PluginToolResult<T = unknown> =
+  | { ok: true; tool: string; plugin: string; data: T }
+  | { ok: false; tool: string; plugin?: string; error: PluginToolError }
+
+/** 交给 AI 的完整插件上下文快照 */
+export interface PluginAIContext {
+  plugins: PluginManifest[]
+  tools: AIToolDescriptor[]
+  state: PluginStateSnapshot | null
 }
 
 // 插件上下文
@@ -165,6 +291,12 @@ export interface SketchRulerPlugin {
   name: string
   version?: string
   priority?: number
+  /** 插件能力描述（供 AI 与其他插件发现） */
+  description?: string
+  /** AI 使用场景元信息 */
+  ai?: PluginAIMetadata
+  /** AI 可调用的工具列表 */
+  tools?: PluginToolDefinition[]
   beforeZoom?: (ctx: BeforeZoomContext & PluginContext) => void | Promise<void>
   afterZoom?: (ctx: AfterZoomContext & PluginContext) => void
   beforePan?: (ctx: BeforePanContext & PluginContext) => void | Promise<void>

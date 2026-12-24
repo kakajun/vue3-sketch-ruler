@@ -35,8 +35,10 @@ src/
 │   └── index.ts
 ├── managers/         # 多画布管理器
 │   └── canvas-manager.ts
-├── plugins/          # 插件系统
+├── plugins/          # 插件系统（含 AI+ 工具协议）
 │   ├── plugin-manager.ts
+│   ├── ai-tools.ts     # JSON Schema 校验、defineTool
+│   ├── core-tools.ts   # 内置 ruler.* 工具插件
 │   └── index.ts
 ├── scale/            # 刻度计算
 │   ├── tick-config.ts
@@ -187,6 +189,7 @@ const marks = computeScaleMarks({ scale, offset, viewportSize, thick, config, sh
 - `test/canvas-manager.spec.ts` — 多画布增删改查、状态同步
 - `test/line-manager.spec.ts` — 参考线 CRUD、锁定、导入导出
 - `test/plugin-manager.spec.ts` — 插件注册、生命周期钩子、优先级
+- `test/plugin-ai.spec.ts` — AI 工具发现/调用、参数校验、错误隔离、内置 `ruler.*` 工具
 - `test/ruler-state.spec.ts` — produceState 不可变更新
 
 ---

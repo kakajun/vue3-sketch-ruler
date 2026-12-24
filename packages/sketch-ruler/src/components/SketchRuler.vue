@@ -351,7 +351,10 @@ const pluginApi: PluginApi = {
   zoomBy,
   zoomTo,
   panBy,
-  setTransform
+  setTransform,
+  addLine: (line) => handleAddLine(line),
+  updateLine: (id, position) => handleUpdateLine(id, position),
+  removeLine: (id) => handleDeleteLine(id)
 }
 pluginManager.setApi(pluginApi)
 
@@ -468,29 +471,33 @@ function getExportedLines(): { h: number[]; v: number[] } {
   return { h, v }
 }
 
-const handleAddLine = (line: Omit<GuideLine, 'id'>): void => {
+const handleAddLine = (line: Omit<GuideLine, 'id'>): GuideLine => {
   const newLine: GuideLine = { ...line, id: generateLineId() }
   guideLines.value = [...guideLines.value, newLine]
   pluginManager.onLineCreate({ line: newLine })
   emit('update:lines', getExportedLines())
+  return newLine
 }
 
-const handleUpdateLine = (id: string, position: number): void => {
+const handleUpdateLine = (id: string, position: number): GuideLine | undefined => {
   const line = guideLines.value.find((l) => l.id === id)
-  if (!line) return
+  if (!line) return undefined
   const from = line.position
+  const updated: GuideLine = { ...line, position }
   guideLines.value = guideLines.value.map((l) => (l.id === id ? { ...l, position } : l))
-  pluginManager.onLineMove({ line: { ...line, position }, from, to: position })
+  pluginManager.onLineMove({ line: updated, from, to: position })
   emit('update:lines', getExportedLines())
+  return updated
 }
 
-const handleDeleteLine = (id: string): void => {
+const handleDeleteLine = (id: string): GuideLine | undefined => {
   const line = guideLines.value.find((l) => l.id === id)
   guideLines.value = guideLines.value.filter((l) => l.id !== id)
   if (line) {
     pluginManager.onLineDelete({ line })
   }
   emit('update:lines', getExportedLines())
+  return line
 }
 
 // === provide/inject 上下文 ===
@@ -640,7 +647,13 @@ defineExpose({
   setTransform,
   guideLines,
   setZoomMode,
-  zoomToPreset
+  zoomToPreset,
+  // AI+ 能力：供外部 AI Agent / MCP 桥接层发现与调用插件工具
+  getPluginManifests: () => pluginManager.getPluginManifests(),
+  getAITools: () => pluginManager.getAITools(),
+  invokeTool: (name: string, args?: Record<string, unknown>) =>
+    pluginManager.invokeTool(name, args),
+  getAIContext: () => pluginManager.getAIContext()
 })
 </script>
 

@@ -215,6 +215,13 @@ cd packages/canvas && pnpm test
 - 各包 `index.ts` 统一负责按模块分类的导出（类型、`export` / `export type` 分离）。
 - 跨包引用使用 workspace 协议：`workspace:*`。
 
+### 插件 AI+ 能力约定
+
+- 所有插件（内置或业务自定义）都必须声明 `description`，并尽可能提供 `ai` 元信息与 `tools`，使能力可被 AI 发现与调用。
+- 工具通过 `defineTool` 定义，必须提供 `name`、`description`、`parameters`（JSON Schema）与 `handler`；对外只通过 `PluginManager.invokeTool` 调用，参数校验与异常统一返回 `PluginToolResult`，不向调用方抛错。
+- 插件工具需保证描述、schema、示例与返回值可 JSON 序列化；涉及宿主能力的操作通过 `PluginApi` 暴露（如参考线增删改）。
+- 新增核心 API 能力时，应同步补充 `createCoreToolsPlugin()`（`ruler.*`）中的对应工具，并保证 `getPluginManifests()` / `getAITools()` / `getAIContext()` 输出完整。
+
 ### README 维护约定
 
 - **根目录 `README.md` 是唯一权威来源**。`packages/sketch-ruler/README.md` 是它的副本（发布时由 `scripts/release.js` 复制生成），两者内容必须保持一致。

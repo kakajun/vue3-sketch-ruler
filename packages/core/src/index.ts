@@ -22,6 +22,20 @@ export type {
   SketchRulerPlugin,
   PluginApi,
   PluginContext,
+  PluginStateSnapshot,
+  JSONSchemaType,
+  JSONSchema,
+  PluginToolExample,
+  PluginToolContext,
+  PluginToolDefinition,
+  PluginAIMetadata,
+  AIToolDescriptor,
+  PluginManifest,
+  PluginToolErrorCode,
+  PluginToolValidationIssue,
+  PluginToolError,
+  PluginToolResult,
+  PluginAIContext,
   ZoomMode
 } from './types'
 
@@ -59,6 +73,8 @@ export type { RulerState, RulerAction } from './state/ruler-state'
 
 // 插件层
 export { PluginManager } from './plugins/plugin-manager'
+export { CORE_TOOLS_PLUGIN_NAME, createCoreToolsPlugin } from './plugins/core-tools'
+export { defineTool, normalizeToolSchema, validateToolArguments } from './plugins/ai-tools'
 
 // 刻度计算
 export { computeScaleMarks, TICK_CONFIGS, getTickConfig, applyHysteresis } from './scale'

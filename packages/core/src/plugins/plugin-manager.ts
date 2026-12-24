@@ -8,12 +8,40 @@ import type {
   OnSnapContext,
   OnLineContext,
   OnLineMoveContext,
-  PluginApi
+  PluginApi,
+  PluginAIContext,
+  PluginManifest,
+  PluginToolDefinition,
+  PluginToolError,
+  PluginToolResult,
+  AIToolDescriptor
 } from '../types'
+import { normalizeToolSchema, validateToolArguments } from './ai-tools'
 
 interface RendererRegistration {
   name: string
   renderer: RulerRenderer
+}
+
+interface ResolvedTool {
+  plugin: SketchRulerPlugin
+  tool: PluginToolDefinition
+  qualifiedName: string
+}
+
+const HOOK_NAMES = [
+  'beforeZoom',
+  'afterZoom',
+  'beforePan',
+  'afterPan',
+  'onSnap',
+  'onLineCreate',
+  'onLineDelete',
+  'onLineMove'
+] as const
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 type SyncHookName =
@@ -160,6 +188,169 @@ export class PluginManager {
 
   onLineMove(ctx: OnLineMoveContext): void {
     this.dispatch('onLineMove', ctx)
+  }
+
+  // === AI+ 能力：插件发现与工具调用 ===
+
+  private toQualifiedName(plugin: SketchRulerPlugin, tool: PluginToolDefinition): string {
+    return `${plugin.name}.${tool.name}`
+  }
+
+  private findToolCandidates(name: string): ResolvedTool[] {
+    const qualified: ResolvedTool[] = []
+    const unqualified: ResolvedTool[] = []
+    for (const plugin of this.plugins) {
+      for (const tool of plugin.tools ?? []) {
+        const resolved: ResolvedTool = {
+          plugin,
+          tool,
+          qualifiedName: this.toQualifiedName(plugin, tool)
+        }
+        if (resolved.qualifiedName === name) qualified.push(resolved)
+        if (tool.name === name) unqualified.push(resolved)
+      }
+    }
+    return qualified.length > 0 ? qualified : unqualified
+  }
+
+  private resolveTool(
+    name: string
+  ): { resolved?: ResolvedTool; error?: PluginToolError } {
+    const candidates = this.findToolCandidates(name)
+    if (candidates.length === 0) {
+      return {
+        error: { code: 'TOOL_NOT_FOUND', message: `Tool "${name}" is not registered.` }
+      }
+    }
+    if (candidates.length > 1) {
+      const names = candidates.map((c) => c.qualifiedName).join(', ')
+      return {
+        error: {
+          code: 'AMBIGUOUS_TOOL',
+          message: `Tool "${name}" matches multiple tools (${names}). Use a qualified name like "plugin.tool".`
+        }
+      }
+    }
+    return { resolved: candidates[0] }
+  }
+
+  /** 返回提供给 AI 的工具描述列表（参数已补全为 JSON Schema） */
+  getAITools(): AIToolDescriptor[] {
+    const descriptors: AIToolDescriptor[] = []
+    for (const plugin of this.plugins) {
+      for (const tool of plugin.tools ?? []) {
+        descriptors.push({
+          name: this.toQualifiedName(plugin, tool),
+          plugin: plugin.name,
+          ...(plugin.version ? { pluginVersion: plugin.version } : {}),
+          tool: tool.name,
+          description: tool.description,
+          parameters: normalizeToolSchema(tool.parameters),
+          readOnly: tool.readOnly ?? false,
+          ...(tool.examples ? { examples: tool.examples } : {})
+        })
+      }
+    }
+    return descriptors
+  }
+
+  /** 返回所有已注册插件的清单信息 */
+  getPluginManifests(): PluginManifest[] {
+    return this.plugins.map((plugin) => {
+      const renderer = this.rendererOwners.get(plugin)?.name
+      return {
+        name: plugin.name,
+        ...(plugin.version ? { version: plugin.version } : {}),
+        priority: plugin.priority ?? 0,
+        ...(plugin.description ? { description: plugin.description } : {}),
+        ...(plugin.ai ? { ai: plugin.ai } : {}),
+        hooks: HOOK_NAMES.filter((hook) => typeof plugin[hook] === 'function'),
+        ...(renderer ? { renderer } : {}),
+        tools: (plugin.tools ?? []).map((tool) => this.toQualifiedName(plugin, tool))
+      }
+    })
+  }
+
+  /** 导出完整 AI 上下文：插件清单 + 工具描述 + 当前状态快照 */
+  getAIContext(): PluginAIContext {
+    return {
+      plugins: this.getPluginManifests(),
+      tools: this.getAITools(),
+      state: this.api ? this.api.getState() : null
+    }
+  }
+
+  hasTool(name: string): boolean {
+    return this.findToolCandidates(name).length === 1
+  }
+
+  /**
+   * 调用 AI 工具。支持限定名 `plugin.tool` 或唯一的不限定工具名。
+   * 参数校验、异常均以结果对象返回，不向调用方抛错，便于 AI 处理。
+   */
+  async invokeTool(
+    name: string,
+    args: Record<string, unknown> = {}
+  ): Promise<PluginToolResult> {
+    if (!isPlainObject(args)) {
+      return {
+        ok: false,
+        tool: name,
+        error: { code: 'INVALID_ARGUMENTS', message: 'Tool arguments must be a plain object.' }
+      }
+    }
+
+    const { resolved, error } = this.resolveTool(name)
+    if (!resolved) {
+      return { ok: false, tool: name, error: error! }
+    }
+
+    const { plugin, tool, qualifiedName } = resolved
+    const issueSchema = normalizeToolSchema(tool.parameters)
+    const issues = validateToolArguments(issueSchema, args)
+    if (issues.length > 0) {
+      return {
+        ok: false,
+        tool: qualifiedName,
+        plugin: plugin.name,
+        error: {
+          code: 'INVALID_ARGUMENTS',
+          message: `Invalid arguments for tool "${qualifiedName}".`,
+          issues
+        }
+      }
+    }
+
+    if (!this.api) {
+      return {
+        ok: false,
+        tool: qualifiedName,
+        plugin: plugin.name,
+        error: {
+          code: 'API_NOT_READY',
+          message: '[PluginManager] api not set. Call setApi() before invoking tools.'
+        }
+      }
+    }
+
+    try {
+      const data = await tool.handler(args, {
+        api: this.api,
+        plugin: { name: plugin.name, version: plugin.version },
+        tool: tool.name
+      })
+      return { ok: true, tool: qualifiedName, plugin: plugin.name, data }
+    } catch (err) {
+      return {
+        ok: false,
+        tool: qualifiedName,
+        plugin: plugin.name,
+        error: {
+          code: 'HANDLER_ERROR',
+          message: err instanceof Error ? err.message : String(err)
+        }
+      }
+    }
   }
 
   // === 渲染器管理 ===

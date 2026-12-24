@@ -89,26 +89,53 @@ if (canvas) {
 manager.removeCanvas(id)
 ```
 
-### 插件系统 — PluginManager
+### 插件系统 — PluginManager（AI+ 工具协议）
 
 ```ts
-import { PluginManager } from '@sketch-ruler/core'
+import { PluginManager, createCoreToolsPlugin, defineTool } from '@sketch-ruler/core'
 import type { SketchRulerPlugin } from '@sketch-ruler/core'
 
 const pluginManager = new PluginManager()
 
 const myPlugin: SketchRulerPlugin = {
   name: 'logger',
+  description: '记录缩放与参考线事件',
+  ai: { whenToUse: '需要审计用户缩放/参考线操作时' },
   beforeZoom: (ctx) => {
     console.log('zoom from', ctx.from, 'to', ctx.to)
-    return true // return false 可阻止缩放
   },
   onLineCreate: (ctx) => console.log('line created', ctx.line.id),
-  onLineDelete: (ctx) => console.log('line deleted', ctx.line.id)
+  onLineDelete: (ctx) => console.log('line deleted', ctx.line.id),
+  tools: [
+    defineTool<{ position: number }>({
+      name: 'pin',
+      description: '在指定位置新增一条水平参考线',
+      parameters: {
+        type: 'object',
+        properties: { position: { type: 'number' } },
+        required: ['position'],
+        additionalProperties: false
+      },
+      handler: (args, ctx) => ctx.api.addLine?.({ orientation: 'h', ...args })
+    })
+  ]
 }
 
 pluginManager.register(myPlugin)
+pluginManager.register(createCoreToolsPlugin()) // 内置 ruler.* 视口/参考线工具
+
+pluginManager.getPluginManifests() // 插件清单（description / ai / hooks / renderer / tools）
+pluginManager.getAITools() // 带 JSON Schema 的工具描述，可映射到 function calling / MCP
+pluginManager.hasTool('logger.pin') // true
+const result = await pluginManager.invokeTool('logger.pin', { position: 100 })
+// => { ok: true, tool: 'logger.pin', plugin: 'logger', data: ... }
+pluginManager.getAIContext() // { plugins, tools, state }
 ```
+
+- 工具限定名为 `插件名.工具名`，唯一的不限定名也可调用；重名时返回 `AMBIGUOUS_TOOL`。
+- 参数按 JSON Schema 常用子集（type / properties / required / enum / minimum / maximum / minLength / maxLength / items / additionalProperties）校验，失败返回 `INVALID_ARGUMENTS` + `issues`。
+- 调用异常被隔离并返回 `{ ok: false, error: { code: 'HANDLER_ERROR', message } }`。
+- 内置 `createCoreToolsPlugin()` 提供 `ruler.get_state`、`ruler.zoom_by`、`ruler.zoom_to`、`ruler.pan_by`、`ruler.set_transform`、`ruler.add_guide_line`、`ruler.update_guide_line`、`ruler.remove_guide_line`。
 
 ### 吸附引擎 — SnapEngine
 
