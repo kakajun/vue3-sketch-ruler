@@ -1,23 +1,14 @@
 # @sketch-ruler/selecto
 
 > 面向 AI Coding Agent 的本地指南
+>
+> 本包仅发布构建产物与文档，源码未随包提供；需要查看源码请前往 https://github.com/kakajun/vue3-sketch-ruler
 
 ## 概述
 
 `@sketch-ruler/selecto` 是 `vue3-sketch-ruler` 生态的框选组件包，用于替代外部 `selecto` 库。
 
 核心差异：本包使用屏幕坐标系（`clientX/Y` + `getBoundingClientRect`）进行 hit test，选择框以 `position: fixed` 绘制在 `document.body` 上，天然适配父级 CSS transform（如 sketch-ruler 的画布缩放/平移）。
-
-## 结构
-
-```
-src/
-├── engine/
-│   └── selecto-engine.ts    # 框架无关的框选引擎
-├── components/
-│   └── SketchSelecto.vue    # Vue 3 封装组件
-└── index.ts
-```
 
 ## 依赖
 

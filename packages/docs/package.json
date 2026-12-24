@@ -10,11 +10,12 @@
     "build": "vite build"
   },
   "devDependencies": {
-    "es-drager": "^1.3.4",
-    "framework-utils": "^1.1.0",
-    "vue3-sketch-ruler": "workspace:*",
     "@sketch-ruler/canvas": "workspace:*",
     "@sketch-ruler/core": "workspace:*",
-    "@sketch-ruler/selecto": "workspace:*"
+    "@sketch-ruler/selecto": "workspace:*",
+    "es-drager": "^1.3.4",
+    "framework-utils": "^1.1.0",
+    "leafer-ui": "^2.3.5",
+    "vue3-sketch-ruler": "workspace:*"
   }
 }

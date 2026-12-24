@@ -1,6 +1,8 @@
 # vue3-sketch-ruler 项目指南
 
 > 本文件面向 AI Coding Agent，用于快速理解 `vue3-sketch-ruler` 主发布包的结构、API 与开发约定。
+>
+> 本包仅发布构建产物与文档，源码未随包提供；需要查看源码请前往 https://github.com/kakajun/vue3-sketch-ruler
 
 ---
 
@@ -12,7 +14,7 @@
 - `Minimap` 缩略图组件
 - Vue 组合式函数（composables）
 - Vue 侧插件入口（`definePlugin`、`defineTool`、`createCoreToolsPlugin`）
-- 上下文类型与 `RulerContextKey`（`state/ruler-context.ts`，主组件 `provide` 供扩展使用）
+- 上下文类型与 `RulerContextKey`（主组件 `provide` 供扩展使用）
 - 主组件 `defineExpose` 的 AI 接口：`getPluginManifests()`、`getAITools()`、`invokeTool(name, args?)`、`getAIContext()`
 
 ### SketchRuler 关键 Props
@@ -55,30 +57,6 @@
 | 代码检查   | oxlint 1.65+                             |
 | 代码格式化 | oxfmt 0.50+                              |
 | 文档站点   | Vite + Vue 3 SPA（位于 `packages/docs`） |
-
----
-
-## 目录结构
-
-```
-src/
-├── components/       # Vue SFC
-│   ├── SketchRuler.vue      # 主组件（整合标尺+画布+参考线）
-│   ├── Minimap.vue          # 缩略图导航组件
-│   ├── RulerWrapperV3.vue   # 标尺容器（水平+垂直标尺包装）
-│   └── cornerImg64.ts       # 左上角角落图片 base64
-├── composables/      # Vue 组合式函数
-│   ├── useCanvasTransform.ts   # 画布变换（scale/offset）管理
-│   ├── useRulerScale.ts        # 标尺刻度计算与响应式更新
-│   ├── useRulerSnap.ts         # 智能吸附（底层复用 @sketch-ruler/core 的 SnapEngine）
-│   ├── useSnapDetection.ts     # 基础吸附检测（useRulerSnap 的兼容别名）
-│   └── index.ts
-├── plugins/          # Vue 侧插件入口
-│   └── index.ts             # definePlugin 辅助函数 + 类型重导出
-├── state/            # Vue 注入上下文
-│   └── ruler-context.ts     # RulerContext 接口 + RulerContextKey
-└── index.ts          # 统一导出入口
-```
 
 ---
 
@@ -150,8 +128,6 @@ pnpm clean
 | `vue3-sketch-ruler/renderers`   | 透传 `@sketch-ruler/canvas` |
 | `vue3-sketch-ruler/plugins`     | 插件系统                    |
 
-> 开发环境下 `development` 条件指向 `src/index.ts`，支持源码级调试。
-
 ---
 
 ## 测试策略
@@ -219,33 +195,11 @@ cd packages/canvas && pnpm test
 
 ## 开发约定
 
-### 目录与模块组织
-
-- **核心层** (`packages/core/src/`)：
-  - `engine/` — 变换引擎、矩阵、坐标转换、Minimap 引擎
-  - `state/` — 状态管理（RulerState、LineManager）
-  - `plugins/` — 插件系统（PluginManager）
-  - `scale/` — 刻度计算与配置
-  - `snap/` — 吸附引擎
-  - `managers/` — 多画布管理器（CanvasManager）
-  - `types/` — 框架无关的纯类型定义
-  - `utils/` — ID 生成、线段工具函数
-- **Canvas 层** (`packages/canvas/src/`)：
-  - `renderers/` — Canvas2DRenderer、离屏缓存、标签缓存
-  - `input/` — InputManager、MouseAdapter、KeyboardAdapter、WheelNormalizer
-- **Vue 层** (`packages/sketch-ruler/src/`)：
-  - `components/` — Vue SFC（SketchRuler.vue、Minimap.vue、RulerWrapperV3.vue、cornerImg64.ts）
-  - `composables/` — Vue 组合式函数（useCanvasTransform、useRulerScale、useRulerSnap、useSnapDetection；useSnapDetection 为 useRulerSnap 的兼容别名）
-  - `plugins/` — Vue 侧插件入口（definePlugin）
-  - `state/` — 上下文定义（ruler-context.ts，含 RulerContextKey）
-
 ### 编码风格
 
 - Vue 单文件组件统一使用 `<script setup lang="ts">`。
 - 优先使用 `ref` / `computed` / `watch` / `provide` / `inject` 等 Vue 3 组合式 API。
 - Composables 命名以 `use` 开头，返回对象包含响应式状态与方法。
-- 类型定义与实现分离：框架无关的类型集中在 `packages/core/src/types/index.ts`。
-- 各包 `index.ts` 统一负责按模块分类的导出（类型、`export` / `export type` 分离）。
 - 跨包引用使用 workspace 协议：`workspace:*`。
 
 ---

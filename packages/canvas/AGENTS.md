@@ -1,6 +1,8 @@
 # @sketch-ruler/canvas 项目指南
 
 > 本文件面向 AI Coding Agent，用于快速理解 `@sketch-ruler/canvas` 的结构、API 与开发约定。
+>
+> 本包仅发布构建产物与文档，源码未随包提供；需要查看源码请前往 https://github.com/kakajun/vue3-sketch-ruler
 
 ---
 
@@ -15,27 +17,6 @@
 - 滚轮标准化（WheelNormalizer）
 
 **唯一外部依赖**：`@sketch-ruler/core`
-
----
-
-## 目录结构
-
-```
-src/
-├── renderers/        # Canvas 2D 渲染器与缓存
-│   ├── canvas-2d-renderer.ts
-│   ├── offscreen-ruler-cache.ts
-│   ├── label-cache.ts
-│   ├── types.ts
-│   └── index.ts
-├── input/            # DOM 输入管理
-│   ├── input-manager.ts      # 统一输入入口
-│   ├── mouse-adapter.ts      # 鼠标事件封装
-│   ├── keyboard-adapter.ts   # 键盘快捷键
-│   ├── wheel-normalizer.ts   # 滚轮标准化
-│   └── index.ts
-└── index.ts          # 统一导出入口
-```
 
 ---
 

@@ -1,6 +1,8 @@
 # @sketch-ruler/core 项目指南
 
 > 本文件面向 AI Coding Agent，用于快速理解 `@sketch-ruler/core` 的结构、API 与开发约定。
+>
+> 本包仅发布构建产物与文档，源码未随包提供；需要查看源码请前往 https://github.com/kakajun/vue3-sketch-ruler
 
 ---
 
@@ -16,42 +18,6 @@
 - 插件系统（PluginManager）
 - 吸附引擎（SnapEngine）
 - Minimap 引擎（MinimapEngine）
-
----
-
-## 目录结构
-
-```
-src/
-├── engine/           # 变换引擎、矩阵、坐标转换、Minimap 引擎
-│   ├── transform-engine.ts
-│   ├── matrix.ts
-│   ├── coordinate.ts
-│   ├── minimap-engine.ts
-│   └── index.ts
-├── state/            # 状态管理（RulerState、LineManager）
-│   ├── ruler-state.ts
-│   ├── line-manager.ts
-│   └── index.ts
-├── managers/         # 多画布管理器
-│   └── canvas-manager.ts
-├── plugins/          # 插件系统（含 AI+ 工具协议）
-│   ├── plugin-manager.ts
-│   ├── ai-tools.ts     # JSON Schema 校验、defineTool
-│   ├── core-tools.ts   # 内置 ruler.* 工具插件
-│   └── index.ts
-├── scale/            # 刻度计算
-│   ├── tick-config.ts
-│   └── index.ts
-├── snap/             # 吸附引擎
-│   └── snap-engine.ts
-├── types/            # 框架无关的纯类型定义
-│   └── index.ts
-├── utils/            # ID 生成、线段工具函数
-│   ├── id-utils.ts
-│   └── line-utils.ts
-└── index.ts          # 统一导出入口
-```
 
 ---
 
@@ -77,12 +43,11 @@ cd packages/core && pnpm test:watch
 
 - **语言**：TypeScript 5.9+，strict 模式
 - **模块**：ESM（`"type": "module"`）
-- **DOM 依赖**：引擎层（`engine/`）**禁止**直接操作 DOM；DOM 相关逻辑由 `@sketch-ruler/canvas` 处理
+- **DOM 依赖**：核心引擎层 **禁止**直接操作 DOM；DOM 相关逻辑由 `@sketch-ruler/canvas` 处理
 - **命名**：
   - 类名：PascalCase（`TransformEngine`、`CanvasManager`）
   - 类型/接口：PascalCase，以 `Type` 或 `Options` 结尾（`TransformState`、`TransformEngineOptions`）
   - 纯工具函数：camelCase（`importLines`、`exportLines`）
-- **导出风格**：`index.ts` 按模块分类导出，类型与实现分离（`export` / `export type`）
 
 ---
 
@@ -198,4 +163,3 @@ const marks = computeScaleMarks({ scale, offset, viewportSize, thick, config, sh
 
 - `TransformEngine` 的所有坐标计算基于 **左上角原点** (`0, 0`)，外部 CSS 需要配合 `transform-origin: 0 0`
 - `CanvasManager` 的 `lines` 字段存储的是内部 `GuideLine[]` 格式，与 SketchRuler 组件的 `{h, v}` 格式需通过 `importLines` / `exportLines` 转换
-- 新增模块时，请在 `src/index.ts` 中按分类添加导出，并在对应子目录 `index.ts` 中维护子路径导出

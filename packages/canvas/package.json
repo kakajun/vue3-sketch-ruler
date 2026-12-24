@@ -19,7 +19,6 @@
   },
   "files": [
     "lib",
-    "src",
     "AGENTS.md"
   ],
   "type": "module",
