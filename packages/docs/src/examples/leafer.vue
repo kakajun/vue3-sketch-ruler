@@ -1,5 +1,5 @@
 <template>
-  <div class="leafer-demo">
+  <div class="leafer-demo" :class="store.isLight ? 'theme-light' : 'theme-dark'">
     <aside class="palette-panel">
       <div class="panel-header">
         <div class="panel-title">元素库</div>
@@ -63,7 +63,10 @@
       <div
         ref="rulerAreaRef"
         class="ruler-area"
-        :class="{ placing: activeTool !== 'select' }"
+        :class="[
+          store.isLight ? 'whitewrapper' : 'blackwrapper',
+          { placing: activeTool !== 'select' }
+        ]"
       >
         <SketchRuler
           ref="rulerRef"
@@ -72,13 +75,14 @@
           :height="viewport.height"
           :canvas-width="CANVAS_W"
           :canvas-height="CANVAS_H"
-          :thick="24"
+          :thick="20"
           :palette="rulerPalette"
-          :show-minor-ticks="true"
-          :padding-ratio="0.06"
-          :zoom-step="0.2"
-          :min-zoom="0.2"
-          :max-zoom="4"
+          :lines="referLines"
+          :shadow="canvasShadow"
+          :padding-ratio="0.1"
+          :zoom-step="0.25"
+          :min-zoom="0.1"
+          :max-zoom="3"
           :enable-animation="true"
           animation-mode="ease-out"
           zoom-mode="pointer"
@@ -124,7 +128,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { SketchRuler } from 'vue3-sketch-ruler'
+import type { PaletteType } from 'vue3-sketch-ruler'
 import 'vue3-sketch-ruler/lib/style.css'
+import { useAppStore } from '@/store/app'
 import {
   Box,
   Ellipse,
@@ -186,8 +192,11 @@ interface DragState {
   offsetY: number
 }
 
-const CANVAS_W = 1200
-const CANVAS_H = 800
+const CANVAS_W = 1920
+const CANVAS_H = 1080
+
+const referLines = { h: [0, 250], v: [0, 500] }
+const canvasShadow = { x: 0, y: 0, width: 300, height: 300 }
 
 const icon = (paths: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
@@ -275,18 +284,71 @@ const ELEMENT_LABELS: Record<ElementKind, string> = {
   image: '图片'
 }
 
-const rulerPalette = {
-  bgColor: '#15171c',
-  tickColor: '#5a6270',
-  labelColor: '#8b95a5',
-  guideLineColor: '#ff4d4f',
-  guideLineLockedColor: '#d4d7dc',
-  guideLineStyle: 'dashed' as const,
-  hoverBg: 'rgba(255, 255, 255, 0.06)',
-  hoverColor: '#ffffff',
-  borderColor: '#2a2f39',
-  shadowColor: 'transparent'
+interface ElementTheme {
+  text: string
+  title: string
+  placeholder: string
+  inputFill: string
+  inputStroke: string
+  tagFill: string
+  tagStroke: string
+  tagText: string
+  cardFill: string
+  cardStroke: string
+  cardTitle: string
+  cardDesc: string
+  imageFill: string
+  imageStroke: string
+  imageMountain: string
+  imageSun: string
+  imageText: string
+  line: string
+  overlay: string
 }
+
+const elementTheme: ElementTheme = {
+  text: '#e5e7eb',
+  title: '#f8fafc',
+  placeholder: '#64748b',
+  inputFill: '#1e2430',
+  inputStroke: '#3b4557',
+  tagFill: 'rgba(59, 130, 246, 0.18)',
+  tagStroke: '#3b82f6',
+  tagText: '#93c5fd',
+  cardFill: '#1b2230',
+  cardStroke: '#334155',
+  cardTitle: '#e5e7eb',
+  cardDesc: '#7c8798',
+  imageFill: '#161c26',
+  imageStroke: '#334155',
+  imageMountain: '#334155',
+  imageSun: '#fcc419',
+  imageText: '#7c8798',
+  line: '#94a3b8',
+  overlay: '#4dabf7'
+}
+
+const store = useAppStore()
+
+const rulerPalette = computed<PaletteType>(() => {
+  return !store.isLight
+    ? {
+        bgColor: 'transparent',
+        tickColor: '#BABBBC',
+        labelColor: '#DEDEDE',
+        guideLineColor: '#51d6a9',
+        guideLineLockedColor: '#d4d7dc',
+        hoverBg: 'transparent',
+        hoverColor: '#fff',
+        borderColor: '#B5B5B5',
+        shadowColor: '#525252'
+      }
+    : {
+        bgColor: 'transparent',
+        hoverColor: '#000',
+        guideLineColor: '#51d6a9'
+      }
+})
 
 const rulerRef = ref<InstanceType<typeof SketchRuler> | null>(null)
 const rulerAreaRef = ref<HTMLElement | null>(null)
@@ -330,7 +392,7 @@ const nodeMap = new Map<string, IUI>()
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max)
 
-const buildElement = (kind: ElementKind): BuiltElement => {
+const buildElement = (kind: ElementKind, theme: ElementTheme): BuiltElement => {
   switch (kind) {
     case 'rect': {
       const w = 150
@@ -436,7 +498,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           x: 8,
           y: 8,
           width: 154,
-          stroke: '#94a3b8',
+          stroke: theme.line,
           strokeWidth: 2,
           strokeCap: 'round'
         })
@@ -478,7 +540,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           height: h,
           text: '文本内容',
           fontSize: 18,
-          fill: '#e5e7eb'
+          fill: theme.text
         })
       }
     }
@@ -494,7 +556,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           text: '标题文本',
           fontSize: 28,
           fontWeight: 600,
-          fill: '#f8fafc'
+          fill: theme.title
         })
       }
     }
@@ -522,8 +584,8 @@ const buildElement = (kind: ElementKind): BuiltElement => {
       const node = new Box({
         width: w,
         height: h,
-        fill: '#1e2430',
-        stroke: '#3b4557',
+        fill: theme.inputFill,
+        stroke: theme.inputStroke,
         strokeWidth: 1,
         cornerRadius: 6
       })
@@ -534,7 +596,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           width: w - 24,
           text: '请输入内容...',
           fontSize: 13,
-          fill: '#64748b'
+          fill: theme.placeholder
         })
       )
       return { w, h, node }
@@ -545,8 +607,8 @@ const buildElement = (kind: ElementKind): BuiltElement => {
       const node = new Box({
         width: w,
         height: h,
-        fill: 'rgba(59, 130, 246, 0.18)',
-        stroke: '#3b82f6',
+        fill: theme.tagFill,
+        stroke: theme.tagStroke,
         strokeWidth: 1,
         cornerRadius: 15
       })
@@ -557,7 +619,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           width: w,
           text: '标签',
           fontSize: 12,
-          fill: '#93c5fd',
+          fill: theme.tagText,
           textAlign: 'center'
         })
       )
@@ -569,8 +631,8 @@ const buildElement = (kind: ElementKind): BuiltElement => {
       const node = new Box({
         width: w,
         height: h,
-        fill: '#1b2230',
-        stroke: '#334155',
+        fill: theme.cardFill,
+        stroke: theme.cardStroke,
         strokeWidth: 1,
         cornerRadius: 12
       })
@@ -583,7 +645,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           text: '卡片标题',
           fontSize: 16,
           fontWeight: 600,
-          fill: '#e5e7eb'
+          fill: theme.cardTitle
         })
       )
       node.add(
@@ -593,7 +655,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           width: w - 32,
           text: '这里是一段描述文本',
           fontSize: 12,
-          fill: '#7c8798'
+          fill: theme.cardDesc
         })
       )
       return { w, h, node }
@@ -604,13 +666,22 @@ const buildElement = (kind: ElementKind): BuiltElement => {
       const node = new Box({
         width: w,
         height: h,
-        fill: '#161c26',
-        stroke: '#334155',
+        fill: theme.imageFill,
+        stroke: theme.imageStroke,
         strokeWidth: 1,
         cornerRadius: 8
       })
-      node.add(new Ellipse({ x: 118, y: 18, width: 18, height: 18, fill: '#fcc419' }))
-      node.add(new Polygon({ x: 26, y: 46, width: 120, height: 48, sides: 3, fill: '#334155' }))
+      node.add(new Ellipse({ x: 118, y: 18, width: 18, height: 18, fill: theme.imageSun }))
+      node.add(
+        new Polygon({
+          x: 26,
+          y: 46,
+          width: 120,
+          height: 48,
+          sides: 3,
+          fill: theme.imageMountain
+        })
+      )
       node.add(
         new Text({
           x: 0,
@@ -618,7 +689,7 @@ const buildElement = (kind: ElementKind): BuiltElement => {
           width: w,
           text: '图片占位',
           fontSize: 12,
-          fill: '#7c8798',
+          fill: theme.imageText,
           textAlign: 'center'
         })
       )
@@ -637,7 +708,7 @@ const refreshOverlay = (): void => {
   if (!overlay) {
     overlay = new Rect({
       fill: 'transparent',
-      stroke: '#4dabf7',
+      stroke: elementTheme.overlay,
       strokeWidth: 1.5,
       dashPattern: [6, 4],
       hittable: false
@@ -649,6 +720,7 @@ const refreshOverlay = (): void => {
     y: el.y - 4,
     width: el.w + 8,
     height: el.h + 8,
+    stroke: elementTheme.overlay,
     strokeWidth: 1.5 / s,
     dashPattern: [6 / s, 4 / s],
     visible: true
@@ -674,7 +746,7 @@ const addElementAt = (
   select = true
 ): ElementMeta | null => {
   if (!leafer) return null
-  const { node, w, h } = buildElement(kind)
+  const { node, w, h } = buildElement(kind, elementTheme)
   const id = `el-${++seq}`
   const x = clamp(Math.round(centerX - w / 2), 0, CANVAS_W - w)
   const y = clamp(Math.round(centerY - h / 2), 0, CANVAS_H - h)
@@ -819,12 +891,12 @@ const initLeafer = (): void => {
 }
 
 const seedElements = (): void => {
-  addElementAt('rect', 280, 230, false)
-  addElementAt('circle', 520, 230, false)
-  addElementAt('arrow', 830, 230, false)
-  addElementAt('button', 830, 360, false)
-  addElementAt('card', 300, 450, false)
-  addElementAt('title', 830, 480, false)
+  addElementAt('rect', 460, 340, false)
+  addElementAt('circle', 740, 340, false)
+  addElementAt('arrow', 1280, 330, false)
+  addElementAt('button', 1280, 510, false)
+  addElementAt('card', 480, 720, false)
+  addElementAt('title', 1280, 720, false)
   selectedId.value = null
 }
 
@@ -861,13 +933,72 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 .leafer-demo {
+  --demo-bg: #14161b;
+  --demo-panel-bg: #1a1d24;
+  --demo-panel-border: #2a2f3a;
+  --demo-divider: #252a34;
+  --demo-text: #c9d1dd;
+  --demo-text-strong: #e6ebf2;
+  --demo-text-muted: #7c8798;
+  --demo-text-dim: #8b95a5;
+  --demo-accent: #8ecaff;
+  --demo-accent-bg: rgba(77, 171, 247, 0.15);
+  --demo-accent-border: #4dabf7;
+  --demo-item-bg: #20242e;
+  --demo-item-hover: #262b37;
+  --demo-item-text: #9aa5b5;
+  --demo-item-hover-text: #dbe4f0;
+  --demo-item-active-bg: rgba(77, 171, 247, 0.14);
+  --demo-btn-bg: #232833;
+  --demo-btn-border: #333b49;
+  --demo-btn-hover: #2b3240;
+  --demo-btn-hover-border: #445064;
+  --demo-toolbar-bg: rgba(24, 27, 33, 0.92);
+  --demo-toolbar-border: #2f3643;
+  --demo-toolbar-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  --demo-scrollbar: #2f3643;
+  --demo-empty-title: #6b7686;
+  --demo-empty-sub: #4f5968;
+
   display: flex;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  color: #c9d1dd;
-  background: #14161b;
+  color: var(--demo-text);
+  background: var(--demo-bg);
   font-size: 13px;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+
+  &.theme-light {
+    --demo-bg: #f5f6f8;
+    --demo-panel-bg: #ffffff;
+    --demo-panel-border: #e4e7ed;
+    --demo-divider: #e9edf3;
+    --demo-text: #34495e;
+    --demo-text-strong: #1f2937;
+    --demo-text-muted: #7b8794;
+    --demo-text-dim: #6b7280;
+    --demo-accent: #2563eb;
+    --demo-accent-bg: rgba(37, 99, 235, 0.1);
+    --demo-accent-border: #3b82f6;
+    --demo-item-bg: #f3f5f8;
+    --demo-item-hover: #eaeef4;
+    --demo-item-text: #5b6675;
+    --demo-item-hover-text: #1f2937;
+    --demo-item-active-bg: rgba(59, 130, 246, 0.12);
+    --demo-btn-bg: #f3f5f8;
+    --demo-btn-border: #d7dde6;
+    --demo-btn-hover: #eaeef4;
+    --demo-btn-hover-border: #b8c4d4;
+    --demo-toolbar-bg: rgba(255, 255, 255, 0.92);
+    --demo-toolbar-border: #dfe4ec;
+    --demo-toolbar-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    --demo-scrollbar: #cbd5e1;
+    --demo-empty-title: #94a3b8;
+    --demo-empty-sub: #a8b3c2;
+  }
 }
 
 .palette-panel {
@@ -875,26 +1006,29 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   width: 252px;
-  background: #1a1d24;
-  border-right: 1px solid #2a2f3a;
+  background: var(--demo-panel-bg);
+  border-right: 1px solid var(--demo-panel-border);
   overflow: hidden;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
 }
 
 .panel-header {
   padding: 16px 16px 12px;
-  border-bottom: 1px solid #252a34;
+  border-bottom: 1px solid var(--demo-divider);
 
   .panel-title {
     font-size: 15px;
     font-weight: 600;
-    color: #e6ebf2;
+    color: var(--demo-text-strong);
   }
 
   .panel-subtitle {
     margin-top: 5px;
     font-size: 12px;
     line-height: 1.5;
-    color: #7c8798;
+    color: var(--demo-text-muted);
   }
 }
 
@@ -909,7 +1043,7 @@ onBeforeUnmount(() => {
   }
 
   &::-webkit-scrollbar-thumb {
-    background: #2f3643;
+    background: var(--demo-scrollbar);
     border-radius: 3px;
   }
 }
@@ -922,13 +1056,13 @@ onBeforeUnmount(() => {
     margin: 14px 4px 8px;
     font-size: 12px;
     letter-spacing: 0.04em;
-    color: #7c8798;
+    color: var(--demo-text-muted);
 
     &::after {
       content: '';
       flex: 1;
       height: 1px;
-      background: #2a2f3a;
+      background: var(--demo-divider);
     }
   }
 }
@@ -947,8 +1081,8 @@ onBeforeUnmount(() => {
   padding: 9px 4px 7px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: #20242e;
-  color: #9aa5b5;
+  background: var(--demo-item-bg);
+  color: var(--demo-item-text);
   font: inherit;
   cursor: pointer;
   transition:
@@ -957,14 +1091,14 @@ onBeforeUnmount(() => {
     color 0.16s;
 
   &:hover {
-    background: #262b37;
-    color: #dbe4f0;
+    background: var(--demo-item-hover);
+    color: var(--demo-item-hover-text);
   }
 
   &.active {
-    border-color: #4dabf7;
-    background: rgba(77, 171, 247, 0.14);
-    color: #8ecaff;
+    border-color: var(--demo-accent-border);
+    background: var(--demo-item-active-bg);
+    color: var(--demo-accent);
   }
 }
 
@@ -988,11 +1122,12 @@ onBeforeUnmount(() => {
 .panel-footer {
   flex-shrink: 0;
   padding: 12px 12px 12px 16px;
-  border-top: 1px solid #252a34;
-  background: #1a1d24;
+  border-top: 1px solid var(--demo-divider);
+  background: var(--demo-panel-bg);
   font-size: 12px;
   line-height: 1.6;
-  color: #7c8798;
+  color: var(--demo-text-muted);
+  transition: background-color 0.2s;
 
   .footer-head {
     display: flex;
@@ -1005,14 +1140,14 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
     padding: 2px 8px;
     border-radius: 4px;
-    background: rgba(77, 171, 247, 0.15);
-    color: #8ecaff;
+    background: var(--demo-accent-bg);
+    color: var(--demo-accent);
     font-size: 12px;
   }
 
   .metric {
     overflow: hidden;
-    color: #8b95a5;
+    color: var(--demo-text-dim);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
@@ -1020,7 +1155,7 @@ onBeforeUnmount(() => {
   .stage-tip {
     margin-top: 6px;
     line-height: 1.5;
-    color: #8b95a5;
+    color: var(--demo-text-dim);
     overflow-wrap: anywhere;
   }
 
@@ -1032,10 +1167,10 @@ onBeforeUnmount(() => {
     button {
       flex: 1;
       padding: 5px 10px;
-      border: 1px solid #333b49;
+      border: 1px solid var(--demo-btn-border);
       border-radius: 6px;
-      background: #232833;
-      color: #c9d1dd;
+      background: var(--demo-btn-bg);
+      color: var(--demo-text);
       font: inherit;
       font-size: 12px;
       cursor: pointer;
@@ -1044,8 +1179,8 @@ onBeforeUnmount(() => {
         border-color 0.16s;
 
       &:hover:not(:disabled) {
-        background: #2b3240;
-        border-color: #445064;
+        background: var(--demo-btn-hover);
+        border-color: var(--demo-btn-hover-border);
       }
 
       &:disabled {
@@ -1057,7 +1192,7 @@ onBeforeUnmount(() => {
 
   .status-line {
     margin-top: 8px;
-    color: #8ecaff;
+    color: var(--demo-accent);
   }
 
   .hint {
@@ -1071,15 +1206,37 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #14161b;
+  background: var(--demo-bg);
+  transition: background-color 0.2s;
 }
 
 .ruler-area {
   position: relative;
+  box-sizing: border-box;
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #14161b;
+  border: 1px solid #dadadc;
+
+  &.whitewrapper {
+    background-color: #fafafc;
+    background-image:
+      linear-gradient(#fafafc 20px, transparent 0),
+      linear-gradient(90deg, transparent 20px, #373739 0);
+    background-size:
+      21px 21px,
+      21px 21px;
+  }
+
+  &.blackwrapper {
+    background-color: #18181c;
+    background-image:
+      linear-gradient(#18181c 20px, transparent 0),
+      linear-gradient(90deg, transparent 20px, #86909c 0);
+    background-size:
+      21px 21px,
+      21px 21px;
+  }
 
   &.placing {
     :deep(.leafer-page canvas) {
@@ -1105,10 +1262,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border: 1px solid #2f3643;
+  border: 1px solid var(--demo-toolbar-border);
   border-radius: 8px;
-  background: rgba(24, 27, 33, 0.92);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  background: var(--demo-toolbar-bg);
+  box-shadow: var(--demo-toolbar-shadow);
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
 
   button {
     min-width: 28px;
@@ -1117,13 +1277,13 @@ onBeforeUnmount(() => {
     border: none;
     border-radius: 5px;
     background: transparent;
-    color: #c9d1dd;
+    color: var(--demo-text);
     font: inherit;
     font-size: 14px;
     cursor: pointer;
 
     &:hover {
-      background: #2b3240;
+      background: var(--demo-btn-hover);
     }
 
     &.wide {
@@ -1136,7 +1296,7 @@ onBeforeUnmount(() => {
     min-width: 44px;
     text-align: center;
     font-size: 12px;
-    color: #8b95a5;
+    color: var(--demo-text-dim);
   }
 }
 
@@ -1151,13 +1311,13 @@ onBeforeUnmount(() => {
 
   .empty-title {
     font-size: 16px;
-    color: #6b7686;
+    color: var(--demo-empty-title);
   }
 
   .empty-sub {
     margin-top: 6px;
     font-size: 12px;
-    color: #4f5968;
+    color: var(--demo-empty-sub);
   }
 }
 </style>
