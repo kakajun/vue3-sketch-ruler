@@ -6,6 +6,7 @@
       :selected-element="selectedElement"
       @select-tool="handleSelectTool"
       @remove-selected="stageRef?.removeSelected()"
+      @rotate-selected="stageRef?.rotateSelected($event)"
       @load-template="stageRef?.loadTemplate()"
       @clear-canvas="stageRef?.clearCanvas()"
     />

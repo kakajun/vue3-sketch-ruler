@@ -71,11 +71,43 @@
           清空
         </button>
       </div>
+      <div v-if="selectedElement" class="rotate-row">
+        <span class="rotate-label">旋转 {{ selectedElement.rotation ?? 0 }}°</span>
+        <div class="rotate-actions">
+          <button
+            type="button"
+            title="逆时针旋转 90°（Shift+R）"
+            @mousedown.prevent
+            @click="emit('rotate-selected', -90)"
+          >
+            ↺ 90°
+          </button>
+          <button
+            type="button"
+            title="顺时针旋转 90°（R）"
+            @mousedown.prevent
+            @click="emit('rotate-selected', 90)"
+          >
+            ↻ 90°
+          </button>
+          <button
+            type="button"
+            title="重置角度"
+            :disabled="!(selectedElement.rotation ?? 0)"
+            @mousedown.prevent
+            @click="emit('rotate-selected', -(selectedElement.rotation ?? 0))"
+          >
+            归零
+          </button>
+        </div>
+      </div>
       <div class="status-line">
         当前工具：{{ activeToolLabel }}
         <template v-if="selectedStateText"> · 状态：{{ selectedStateText }}</template>
       </div>
-      <div class="hint">点击动态元件切换状态 · Delete 删除选中 · Esc 取消选择</div>
+      <div class="hint">
+        拖圆点旋转（Shift 吸附 15°）· R 旋转 90° · [ ] 微调 15° · Delete 删除 · Esc 取消选择
+      </div>
     </div>
   </aside>
 </template>
@@ -95,6 +127,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select-tool', tool: ToolId): void
   (e: 'remove-selected'): void
+  (e: 'rotate-selected', delta: number): void
   (e: 'load-template'): void
   (e: 'clear-canvas'): void
 }>()
@@ -344,9 +377,23 @@ const stageTip = computed(() =>
   }
 
   .footer-actions {
+    margin-top: 10px;
+  }
+
+  .rotate-row {
+    margin-top: 8px;
+
+    .rotate-label {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--demo-text-dim);
+    }
+  }
+
+  .footer-actions,
+  .rotate-actions {
     display: flex;
     gap: 6px;
-    margin-top: 10px;
 
     button {
       flex: 1;

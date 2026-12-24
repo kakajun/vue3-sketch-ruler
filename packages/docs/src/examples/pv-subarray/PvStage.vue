@@ -60,7 +60,7 @@ import { SketchRuler } from 'vue3-sketch-ruler'
 import type { PaletteType } from 'vue3-sketch-ruler'
 import 'vue3-sketch-ruler/lib/style.css'
 import { useAppStore } from '@/store/app'
-import { Box, Group, Leafer, Rect, type IPointerEvent, type IUI } from 'leafer-ui'
+import { Box, Ellipse, Group, Leafer, Rect, type IPointerEvent, type IUI } from 'leafer-ui'
 import { CANVAS_H, CANVAS_W, TEMPLATE_X, TEMPLATE_Y } from './constants'
 import { COMPONENT_MAP } from './components'
 import { buildSvgNode, resolveComponentGraphic } from './leaferSvg'
@@ -76,6 +76,19 @@ interface DragState {
   startY: number
   moved: boolean
 }
+
+interface RotateState {
+  meta: ElementMeta
+  node: Box
+  cx: number
+  cy: number
+  startAngle: number
+  startRotation: number
+}
+
+const OVERLAY_MARGIN = 4
+const HANDLE_RADIUS = 6
+const HANDLE_DISTANCE = 22
 
 const props = defineProps<{ tool: ToolId }>()
 
@@ -133,13 +146,31 @@ let leafer: Leafer | null = null
 let backdropLayer: Group | null = null
 let elementLayer: Group | null = null
 let overlay: Rect | null = null
+let overlayHandle: Ellipse | null = null
 let dragging: DragState | null = null
+let rotating: RotateState | null = null
 let resizeObserver: ResizeObserver | null = null
 let seq = 0
 const nodeMap = new Map<string, Box>()
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max)
+
+const normalizeAngle = (value: number): number => {
+  const angle = Math.round(value) % 360
+  return angle < 0 ? angle + 360 : angle
+}
+
+const getRotateHandlePosition = (el: ElementMeta): { x: number; y: number } => {
+  const rad = ((el.rotation ?? 0) * Math.PI) / 180
+  const cx = el.x + el.w / 2
+  const cy = el.y + el.h / 2
+  const distance = el.h / 2 + HANDLE_DISTANCE
+  return {
+    x: cx + Math.sin(rad) * distance,
+    y: cy - Math.cos(rad) * distance
+  }
+}
 
 const emitElements = (): void => {
   emit('elements-change', elements.value)
@@ -166,7 +197,7 @@ const buildElementNode = (meta: ElementMeta): Box => {
     width: meta.w,
     height: meta.h,
     rotation: meta.rotation ?? 0,
-    around: 'center',
+    origin: 'center',
     hitFill: 'all',
     data: { elId: meta.id }
   })
@@ -179,6 +210,7 @@ const refreshOverlay = (): void => {
   const el = elements.value.find((item) => item.id === selectedId.value)
   if (!el) {
     if (overlay) overlay.visible = false
+    if (overlayHandle) overlayHandle.visible = false
     return
   }
   if (!overlay) {
@@ -187,31 +219,80 @@ const refreshOverlay = (): void => {
       stroke: '#4dabf7',
       strokeWidth: 1.5,
       dashPattern: [6, 4],
+      origin: 'center',
       hittable: false
+    })
+  }
+  if (!overlayHandle) {
+    overlayHandle = new Ellipse({
+      fill: '#4dabf7',
+      stroke: '#ffffff',
+      strokeWidth: 1.5,
+      data: { rotateHandle: true }
     })
   }
   const s = scale.value || 1
   overlay.set({
-    x: el.x - 4,
-    y: el.y - 4,
-    width: el.w + 8,
-    height: el.h + 8,
+    x: el.x - OVERLAY_MARGIN,
+    y: el.y - OVERLAY_MARGIN,
+    width: el.w + OVERLAY_MARGIN * 2,
+    height: el.h + OVERLAY_MARGIN * 2,
+    rotation: el.rotation ?? 0,
+    origin: 'center',
     strokeWidth: 1.5 / s,
     dashPattern: [6 / s, 4 / s],
     visible: true
   })
   if (overlay.parent) leafer.remove(overlay)
   leafer.add(overlay)
+  const hp = getRotateHandlePosition(el)
+  overlayHandle.set({
+    x: hp.x - HANDLE_RADIUS,
+    y: hp.y - HANDLE_RADIUS,
+    width: HANDLE_RADIUS * 2,
+    height: HANDLE_RADIUS * 2,
+    strokeWidth: 1.5 / s,
+    visible: true
+  })
+  if (overlayHandle.parent) leafer.remove(overlayHandle)
+  leafer.add(overlayHandle)
 }
 
 const syncOverlay = (el: ElementMeta): void => {
-  if (!overlay) return
-  overlay.set({
-    x: el.x - 4,
-    y: el.y - 4,
-    width: el.w + 8,
-    height: el.h + 8
-  })
+  if (overlay) {
+    overlay.set({
+      x: el.x - OVERLAY_MARGIN,
+      y: el.y - OVERLAY_MARGIN,
+      width: el.w + OVERLAY_MARGIN * 2,
+      height: el.h + OVERLAY_MARGIN * 2,
+      rotation: el.rotation ?? 0,
+      origin: 'center'
+    })
+  }
+  if (overlayHandle) {
+    const hp = getRotateHandlePosition(el)
+    overlayHandle.set({
+      x: hp.x - HANDLE_RADIUS,
+      y: hp.y - HANDLE_RADIUS,
+      width: HANDLE_RADIUS * 2,
+      height: HANDLE_RADIUS * 2
+    })
+  }
+}
+
+const setElementRotation = (meta: ElementMeta, rotation: number): void => {
+  const next = normalizeAngle(rotation)
+  meta.rotation = next
+  const node = nodeMap.get(meta.id)
+  if (node) node.rotation = next
+  if (meta.id === selectedId.value) syncOverlay(meta)
+}
+
+const rotateSelected = (delta: number): void => {
+  const el = elements.value.find((item) => item.id === selectedId.value)
+  if (!el) return
+  setElementRotation(el, (el.rotation ?? 0) + delta)
+  emitElements()
 }
 
 const addElement = (meta: ElementMeta, select = false): void => {
@@ -275,6 +356,15 @@ const findElementMeta = (target: unknown): ElementMeta | null => {
   return null
 }
 
+const isRotateHandle = (target: unknown): boolean => {
+  let current = target as (IUI & { parent?: IUI | null }) | null | undefined
+  while (current && current !== leafer) {
+    if (current.data?.rotateHandle) return true
+    current = current.parent as (IUI & { parent?: IUI | null }) | null | undefined
+  }
+  return false
+}
+
 const handleLeaferPointerDown = (e: IPointerEvent): void => {
   if (e.spaceKey) return
   const px = e.x
@@ -282,6 +372,22 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
 
   if (activeTool.value !== 'select') {
     addComponentAt(activeTool.value, px, py)
+    return
+  }
+
+  if (isRotateHandle(e.target)) {
+    const el = elements.value.find((item) => item.id === selectedId.value)
+    const node = el ? nodeMap.get(el.id) : null
+    if (!el || !node) return
+    dragging = null
+    rotating = {
+      meta: el,
+      node,
+      cx: el.x + el.w / 2,
+      cy: el.y + el.h / 2,
+      startAngle: Math.atan2(py - (el.y + el.h / 2), px - (el.x + el.w / 2)),
+      startRotation: el.rotation ?? 0
+    }
     return
   }
 
@@ -309,6 +415,16 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
 }
 
 const handleLeaferPointerMove = (e: IPointerEvent): void => {
+  if (rotating) {
+    const { meta, cx, cy, startAngle, startRotation } = rotating
+    let delta = Math.atan2(e.y - cy, e.x - cx) - startAngle
+    while (delta > Math.PI) delta -= Math.PI * 2
+    while (delta < -Math.PI) delta += Math.PI * 2
+    let next = startRotation + (delta * 180) / Math.PI
+    if (e.shiftKey) next = Math.round(next / 15) * 15
+    setElementRotation(meta, next)
+    return
+  }
   if (!dragging) return
   const px = e.x
   const py = e.y
@@ -325,11 +441,18 @@ const handleLeaferPointerMove = (e: IPointerEvent): void => {
 }
 
 const handleLeaferPointerUp = (): void => {
+  if (rotating) {
+    rotating = null
+    emitElements()
+    return
+  }
   if (!dragging) return
   const current = dragging
   dragging = null
-  if (!current.moved && current.meta.dynamic) {
-    toggleState(current.meta)
+  if (!current.moved) {
+    if (current.meta.dynamic) toggleState(current.meta)
+  } else {
+    emitElements()
   }
 }
 
@@ -389,16 +512,25 @@ const handleKeyDown = (e: KeyboardEvent): void => {
     refreshOverlay()
     return
   }
+  const target = e.target as HTMLElement | null
+  if (
+    target &&
+    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  ) {
+    return
+  }
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId.value) {
-    const target = e.target as HTMLElement | null
-    if (
-      target &&
-      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-    ) {
-      return
-    }
     e.preventDefault()
     removeSelected()
+    return
+  }
+  if (!selectedId.value) return
+  if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault()
+    rotateSelected(e.shiftKey ? -90 : 90)
+  } else if (e.key === '[' || e.key === ']') {
+    e.preventDefault()
+    rotateSelected(e.key === '[' ? -15 : 15)
   }
 }
 
@@ -440,6 +572,7 @@ watch(scale, (s) => {
   if (!overlay || !overlay.visible) return
   const k = s || 1
   overlay.set({ strokeWidth: 1.5 / k, dashPattern: [6 / k, 4 / k] })
+  overlayHandle?.set({ strokeWidth: 1.5 / k })
 })
 
 onMounted(() => {
@@ -464,11 +597,13 @@ onBeforeUnmount(() => {
   backdropLayer = null
   elementLayer = null
   overlay = null
+  overlayHandle = null
   dragging = null
+  rotating = null
   nodeMap.clear()
 })
 
-defineExpose({ removeSelected, clearCanvas, loadTemplate })
+defineExpose({ rotateSelected, removeSelected, clearCanvas, loadTemplate })
 </script>
 
 <style lang="scss" scoped>
