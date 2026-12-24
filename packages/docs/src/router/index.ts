@@ -59,6 +59,13 @@ export const menuRoutes: RouteRecordRaw[] = [
     }
   },
   {
+    path: 'pv-subarray',
+    component: () => import('@/examples/pv-subarray/index.vue'),
+    meta: {
+      title: 'pv-subarray'
+    }
+  },
+  {
     path: 'bigscreen',
     component: () => import('@/examples/bigscreen/bigscreen.vue'),
     meta: {
