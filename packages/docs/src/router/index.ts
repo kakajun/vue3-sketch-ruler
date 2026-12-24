@@ -52,10 +52,10 @@ export const menuRoutes: RouteRecordRaw[] = [
   },
 
   {
-    path: 'input',
-    component: () => import('@/examples/input.vue'),
+    path: 'leafer',
+    component: () => import('@/examples/leafer.vue'),
     meta: {
-      title: 'input'
+      title: 'leafer'
     }
   },
   {
