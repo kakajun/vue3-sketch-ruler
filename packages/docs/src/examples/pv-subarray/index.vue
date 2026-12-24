@@ -7,6 +7,9 @@
       @select-tool="handleSelectTool"
       @remove-selected="stageRef?.removeSelected()"
       @rotate-selected="stageRef?.rotateSelected($event)"
+      @update-text="stageRef?.updateSelectedText($event)"
+      @change-font-size="stageRef?.changeSelectedFontSize($event)"
+      @import-elements="stageRef?.loadElements($event)"
       @load-template="stageRef?.loadTemplate()"
       @clear-canvas="stageRef?.clearCanvas()"
     />

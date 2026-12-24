@@ -38,6 +38,7 @@ import pvStringSvg from './svgs/pv-string.svg?raw'
 import pvcDcdcSvg from './svgs/pvc-dcdc.svg?raw'
 import qdBreakerSvg from './svgs/qd-breaker.svg?raw'
 import spdSvg from './svgs/spd.svg?raw'
+import textSvg from './svgs/text.svg?raw'
 import transformerSvg from './svgs/transformer.svg?raw'
 import transformer3wSvg from './svgs/transformer-3w.svg?raw'
 
@@ -306,10 +307,19 @@ export const COMPONENTS: ComponentDef[] = [
     group: '配电负载',
     svg: earthSvg,
     size: 48
+  },
+
+  // ---------- 标注 ----------
+  {
+    id: 'text',
+    label: '文本',
+    group: '标注',
+    svg: textSvg,
+    size: 120
   }
 ]
 
-export const GROUP_ORDER = ['开关保护', '变换逆变', '计量传感', '光伏汇流', '配电负载']
+export const GROUP_ORDER = ['开关保护', '变换逆变', '计量传感', '光伏汇流', '配电负载', '标注']
 export const COMPONENT_MAP = new Map(COMPONENTS.map((comp) => [comp.id, comp]))
 export const paletteGroups = GROUP_ORDER.map((title) => ({
   title,

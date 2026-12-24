@@ -1,6 +1,6 @@
 import { Group, Line, Rect, Text, type IUI } from 'leafer-ui'
 import { COLOR, TEMPLATE_W } from './constants'
-import type { TemplateDeviceSpec } from './types'
+import type { TemplateDeviceSpec, TemplateLegendPart } from './types'
 
 // ---------- 模板：光伏子阵（照图集 GF1 / GF3 / PDX1 三方案） ----------
 
@@ -121,20 +121,6 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
   ): void => {
     addLine(x1, y, x2, y, color, sw)
     if (label) addText((x1 + x2) / 2, y - 9, label, 11, color, 'middle', true)
-  }
-
-  const addLegend = (x: number, y: number): void => {
-    addRect(x, y, 210, 74, COLOR.legendBg, '#2B333B', 1, 4)
-    addText(x + 10, y + 18, '图例 / 点位约定', 11, COLOR.ink, 'start', true)
-    const rows: [string, string][] = [
-      [COLOR.red, '1 = 运行 / 合闸 / 连通'],
-      [COLOR.green, '0 = 停机 / 分闸 / 断开'],
-      [COLOR.amber, '2 = 故障 / 告警']
-    ]
-    rows.forEach(([color, label], i) => {
-      addRect(x + 12, y + 28 + i * 15, 9, 9, color)
-      addText(x + 27, y + 36 + i * 15, label, 10, COLOR.dim)
-    })
   }
 
   const addDevice = (
@@ -297,9 +283,63 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
   addText(cx, 490, '区域直流配电箱', 11, COLOR.cyan, 'middle', true)
   addText(cx, 516, 'QD→FL→HOE→BPC→分路', 10, COLOR.dim, 'middle')
 
-  addLegend(60, 760)
-  addLegend(528, 760)
-  addLegend(996, 760)
-
   return { backdrop: group, devices }
+}
+
+// ---------- 图例：拆成可独立编辑/移动的矩形与文本元件 ----------
+
+export const buildPvLegendParts = (): TemplateLegendPart[] => {
+  const parts: TemplateLegendPart[] = []
+  const rows: [string, string][] = [
+    [COLOR.red, '1 = 运行 / 合闸 / 连通'],
+    [COLOR.green, '0 = 停机 / 分闸 / 断开'],
+    [COLOR.amber, '2 = 故障 / 告警']
+  ]
+  const y = 760
+  for (const x of [60, 528, 996]) {
+    parts.push({
+      kind: 'rect',
+      label: '图例背景',
+      x,
+      y,
+      w: 210,
+      h: 74,
+      fill: COLOR.legendBg,
+      stroke: '#2B333B',
+      strokeWidth: 1,
+      radius: 4
+    })
+    parts.push({
+      kind: 'text',
+      label: '图例标题',
+      x: x + 10,
+      y: y + 9,
+      text: '图例 / 点位约定',
+      fontSize: 11,
+      color: COLOR.ink,
+      bold: true
+    })
+    rows.forEach(([color, label], i) => {
+      parts.push({
+        kind: 'rect',
+        label: '图例色块',
+        x: x + 12,
+        y: y + 28 + i * 15,
+        w: 9,
+        h: 9,
+        fill: color,
+        radius: 1
+      })
+      parts.push({
+        kind: 'text',
+        label: '图例文本',
+        x: x + 27,
+        y: y + 28 + i * 15,
+        text: label,
+        fontSize: 10,
+        color: COLOR.dim
+      })
+    })
+  }
+  return parts
 }

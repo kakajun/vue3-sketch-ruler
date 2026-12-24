@@ -28,7 +28,27 @@
         zoom-mode="pointer"
       >
         <template #default>
-          <div ref="leaferContainerRef" data-type="page" class="leafer-page" :style="canvasStyle" />
+          <div data-type="page" class="leafer-page" :style="canvasStyle">
+            <div ref="leaferContainerRef" class="leafer-view" />
+            <textarea
+              v-if="editingMeta"
+              :key="editingId ?? undefined"
+              ref="editorRef"
+              class="text-editor"
+              :style="editorStyle"
+              :data-el-id="editingId ?? undefined"
+              :value="editingText"
+              spellcheck="false"
+              wrap="off"
+              @input="handleEditorInput"
+              @blur="handleEditorBlur"
+              @keydown="handleEditorKeydown"
+              @pointerdown.stop
+              @mousedown.stop
+              @dblclick.stop
+              @click.stop
+            />
+          </div>
         </template>
         <template #toolbar="{ tools, state }">
           <div class="ruler-toolbar">
@@ -55,16 +75,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { SketchRuler } from 'vue3-sketch-ruler'
 import type { PaletteType } from 'vue3-sketch-ruler'
 import 'vue3-sketch-ruler/lib/style.css'
 import { useAppStore } from '@/store/app'
-import { Box, Ellipse, Group, Leafer, Rect, type IPointerEvent, type IUI } from 'leafer-ui'
-import { CANVAS_H, CANVAS_W, TEMPLATE_X, TEMPLATE_Y } from './constants'
+import { Box, Ellipse, Group, Leafer, Rect, Text, type IPointerEvent, type IUI } from 'leafer-ui'
+import { CANVAS_H, CANVAS_W, COLOR, TEMPLATE_X, TEMPLATE_Y } from './constants'
 import { COMPONENT_MAP } from './components'
 import { buildSvgNode, resolveComponentGraphic } from './leaferSvg'
-import { buildPvTemplate } from './template'
+import { buildPvLegendParts, buildPvTemplate } from './template'
 import type { ElementMeta, ToolId } from './types'
 
 interface DragState {
@@ -89,6 +109,11 @@ interface RotateState {
 const OVERLAY_MARGIN = 4
 const HANDLE_RADIUS = 6
 const HANDLE_DISTANCE = 22
+const TEXT_FONT_FAMILY = 'Microsoft YaHei, SimHei, sans-serif'
+const TEXT_LINE_HEIGHT = 1.4
+const TEXT_PAD_X = 8
+const TEXT_PAD_Y = 8
+const DEFAULT_FONT_SIZE = 14
 
 const props = defineProps<{ tool: ToolId }>()
 
@@ -131,16 +156,41 @@ const canvasShadow = { x: 0, y: 0, width: 300, height: 300 }
 const rulerRef = ref<InstanceType<typeof SketchRuler> | null>(null)
 const rulerAreaRef = ref<HTMLElement | null>(null)
 const leaferContainerRef = ref<HTMLElement | null>(null)
+const editorRef = ref<HTMLTextAreaElement | null>(null)
 
 const viewport = reactive({ width: 960, height: 640 })
 const scale = ref(1)
 const elements = ref<ElementMeta[]>([])
 const selectedId = ref<string | null>(null)
+const editingId = ref<string | null>(null)
+const editingText = ref('')
+let editingOriginal = ''
+let measureCtx: CanvasRenderingContext2D | null = null
+
+const editingMeta = computed(() => elements.value.find((el) => el.id === editingId.value) ?? null)
 
 const canvasStyle = computed(() => ({
   width: `${CANVAS_W}px`,
   height: `${CANVAS_H}px`
 }))
+
+const editorStyle = computed(() => {
+  const el = editingMeta.value
+  if (!el) return {}
+  return {
+    left: `${el.x}px`,
+    top: `${el.y}px`,
+    width: `${el.w}px`,
+    height: `${el.h}px`,
+    fontSize: `${el.fontSize ?? DEFAULT_FONT_SIZE}px`,
+    lineHeight: `${TEXT_LINE_HEIGHT}`,
+    color: el.color ?? COLOR.ink,
+    fontWeight: el.bold ? '700' : '400',
+    textAlign: el.align ?? 'left',
+    transform: `rotate(${el.rotation ?? 0}deg)`,
+    transformOrigin: 'center'
+  }
+})
 
 let leafer: Leafer | null = null
 let backdropLayer: Group | null = null
@@ -183,6 +233,66 @@ const setSelectedId = (id: string | null): void => {
 
 // ---------- 画布节点与交互 ----------
 
+const measureTextSize = (
+  text: string,
+  fontSize: number,
+  bold = false
+): { w: number; h: number } => {
+  const lines = (text || ' ').split('\n')
+  let maxWidth = 0
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d')
+  if (measureCtx) {
+    measureCtx.font = `${bold ? 700 : 400} ${fontSize}px ${TEXT_FONT_FAMILY}`
+    for (const line of lines) {
+      maxWidth = Math.max(maxWidth, measureCtx.measureText(line || ' ').width)
+    }
+  } else {
+    for (const line of lines) {
+      let width = 0
+      for (const ch of Array.from(line || ' ')) {
+        width += ch.charCodeAt(0) > 255 ? fontSize : fontSize * 0.6
+      }
+      maxWidth = Math.max(maxWidth, width)
+    }
+  }
+  return {
+    w: Math.max(24, Math.ceil(maxWidth) + TEXT_PAD_X),
+    h: Math.max(
+      fontSize + TEXT_PAD_Y,
+      Math.ceil(lines.length * fontSize * TEXT_LINE_HEIGHT) + TEXT_PAD_Y
+    )
+  }
+}
+
+const buildTextGraphic = (meta: ElementMeta): Text =>
+  new Text({
+    x: 0,
+    y: 0,
+    width: meta.w,
+    height: meta.h,
+    text: meta.text ?? '',
+    fontSize: meta.fontSize ?? DEFAULT_FONT_SIZE,
+    fontFamily: TEXT_FONT_FAMILY,
+    fontWeight: meta.bold ? 700 : 400,
+    textAlign: meta.align ?? 'left',
+    verticalAlign: 'top',
+    fill: meta.color ?? COLOR.ink,
+    hittable: false
+  })
+
+const updateTextElement = (meta: ElementMeta): void => {
+  const { w, h } = measureTextSize(meta.text ?? '', meta.fontSize ?? DEFAULT_FONT_SIZE, meta.bold)
+  meta.w = w
+  meta.h = h
+  const node = nodeMap.get(meta.id)
+  if (node) {
+    node.set({ x: meta.x, y: meta.y, width: w, height: h })
+    node.removeAll(true)
+    node.add(buildTextGraphic(meta))
+  }
+  if (meta.id === selectedId.value) syncOverlay(meta)
+}
+
 const appendElementGraphic = (box: Box, meta: ElementMeta): void => {
   const comp = COMPONENT_MAP.get(meta.componentId)
   if (!comp) return
@@ -191,6 +301,36 @@ const appendElementGraphic = (box: Box, meta: ElementMeta): void => {
 }
 
 const buildElementNode = (meta: ElementMeta): Box => {
+  if (meta.kind === 'text') {
+    const box = new Box({
+      x: meta.x,
+      y: meta.y,
+      width: meta.w,
+      height: meta.h,
+      rotation: meta.rotation ?? 0,
+      origin: 'center',
+      hitFill: 'all',
+      data: { elId: meta.id }
+    })
+    box.add(buildTextGraphic(meta))
+    return box
+  }
+  if (meta.kind === 'rect') {
+    return new Box({
+      x: meta.x,
+      y: meta.y,
+      width: meta.w,
+      height: meta.h,
+      rotation: meta.rotation ?? 0,
+      origin: 'center',
+      fill: meta.fill,
+      stroke: meta.stroke,
+      strokeWidth: meta.stroke ? (meta.strokeWidth ?? 1) : 0,
+      cornerRadius: meta.radius ?? 0,
+      hitFill: 'all',
+      data: { elId: meta.id }
+    })
+  }
   const box = new Box({
     x: meta.x,
     y: meta.y,
@@ -309,6 +449,10 @@ const addElement = (meta: ElementMeta, select = false): void => {
 }
 
 const addComponentAt = (componentId: string, centerX: number, centerY: number): void => {
+  if (componentId === 'text') {
+    addTextAt(centerX, centerY)
+    return
+  }
   const comp = COMPONENT_MAP.get(componentId)
   if (!comp) return
   const size = comp.size
@@ -328,6 +472,209 @@ const addComponentAt = (componentId: string, centerX: number, centerY: number): 
     },
     true
   )
+}
+
+const addTextAt = (centerX: number, centerY: number): void => {
+  if (editingId.value) commitTextEdit()
+  const fontSize = DEFAULT_FONT_SIZE
+  const text = '文本'
+  const { w, h } = measureTextSize(text, fontSize)
+  const x = clamp(Math.round(centerX - w / 2), 0, CANVAS_W - w)
+  const y = clamp(Math.round(centerY - h / 2), 0, CANVAS_H - h)
+  const meta: ElementMeta = {
+    id: `el-${++seq}`,
+    componentId: 'text',
+    kind: 'text',
+    label: '文本',
+    text,
+    fontSize,
+    color: COLOR.ink,
+    x,
+    y,
+    w,
+    h
+  }
+  addElement(meta, true)
+  startTextEdit(meta)
+}
+
+// ---------- 文本编辑 ----------
+
+const startTextEdit = (meta: ElementMeta): void => {
+  if (meta.kind !== 'text') return
+  if (editingId.value && editingId.value !== meta.id) commitTextEdit()
+  editingOriginal = meta.text ?? ''
+  editingId.value = meta.id
+  editingText.value = meta.text ?? ''
+  const node = nodeMap.get(meta.id)
+  if (node) node.visible = false
+  nextTick(() => {
+    editorRef.value?.focus()
+    editorRef.value?.select()
+  })
+}
+
+const handleEditorInput = (e: Event): void => {
+  const meta = editingMeta.value
+  if (!meta) return
+  const value = (e.target as HTMLTextAreaElement).value
+  editingText.value = value
+  meta.text = value
+  updateTextElement(meta)
+}
+
+const cancelTextEdit = (): void => {
+  const meta = editingMeta.value
+  if (!meta) return
+  meta.text = editingOriginal
+  updateTextElement(meta)
+  const node = nodeMap.get(meta.id)
+  if (node) node.visible = true
+  editingId.value = null
+}
+
+const commitTextEdit = (): void => {
+  const meta = editingMeta.value
+  if (!meta) return
+  const id = meta.id
+  const node = nodeMap.get(id)
+  if (node) node.visible = true
+  editingId.value = null
+  const text = editingText.value
+  if (!text.trim()) {
+    removeElementById(id)
+    emitElements()
+    return
+  }
+  meta.text = text
+  updateTextElement(meta)
+  emitElements()
+}
+
+const handleEditorBlur = (e: FocusEvent): void => {
+  const id = (e.target as HTMLTextAreaElement).dataset.elId
+  if (!id || id !== editingId.value) return
+  commitTextEdit()
+}
+
+const handleEditorKeydown = (e: KeyboardEvent): void => {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelTextEdit()
+    return
+  }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault()
+    commitTextEdit()
+  }
+}
+
+const updateSelectedText = (text: string): void => {
+  const meta = elements.value.find((el) => el.id === selectedId.value)
+  if (!meta || meta.kind !== 'text') return
+  meta.text = text
+  if (editingId.value === meta.id) editingText.value = text
+  updateTextElement(meta)
+  emitElements()
+}
+
+const changeSelectedFontSize = (delta: number): void => {
+  const meta = elements.value.find((el) => el.id === selectedId.value)
+  if (!meta || meta.kind !== 'text') return
+  const current = meta.fontSize ?? DEFAULT_FONT_SIZE
+  const next = clamp(current + delta, 8, 72)
+  if (next === current) return
+  meta.fontSize = next
+  updateTextElement(meta)
+  emitElements()
+}
+
+// ---------- JSON 导入 ----------
+
+const normalizeImportedElement = (raw: unknown, index: number): ElementMeta | null => {
+  if (!raw || typeof raw !== 'object') return null
+  const data = raw as Partial<ElementMeta>
+  const kind = data.kind === 'text' || data.kind === 'rect' ? data.kind : 'component'
+  const x = Number(data.x)
+  const y = Number(data.y)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  const id = typeof data.id === 'string' && data.id ? data.id : `import-${index}-${++seq}`
+  const base: ElementMeta = {
+    id,
+    componentId:
+      typeof data.componentId === 'string' ? data.componentId : kind === 'text' ? 'text' : 'rect',
+    label: typeof data.label === 'string' ? data.label : '元件',
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Number.isFinite(Number(data.w)) ? Math.max(1, Math.round(Number(data.w))) : 48,
+    h: Number.isFinite(Number(data.h)) ? Math.max(1, Math.round(Number(data.h))) : 48,
+    varName: typeof data.varName === 'string' ? data.varName : undefined,
+    state: typeof data.state === 'number' ? data.state : undefined,
+    dynamic:
+      data.dynamic === 'switch' || data.dynamic === 'inverter' || data.dynamic === 'flow'
+        ? data.dynamic
+        : undefined,
+    rotation: typeof data.rotation === 'number' ? data.rotation : undefined,
+    kind
+  }
+  if (kind === 'text') {
+    const fontSize = Number.isFinite(Number(data.fontSize))
+      ? Math.max(8, Math.round(Number(data.fontSize)))
+      : DEFAULT_FONT_SIZE
+    const text = typeof data.text === 'string' ? data.text : ''
+    const { w, h } = measureTextSize(text, fontSize, !!data.bold)
+    return {
+      ...base,
+      componentId: 'text',
+      text,
+      fontSize,
+      color: typeof data.color === 'string' ? data.color : COLOR.ink,
+      bold: !!data.bold,
+      align: data.align === 'center' || data.align === 'right' ? data.align : 'left',
+      w,
+      h
+    }
+  }
+  if (kind === 'rect') {
+    return {
+      ...base,
+      componentId: 'rect',
+      fill: typeof data.fill === 'string' ? data.fill : undefined,
+      stroke: typeof data.stroke === 'string' ? data.stroke : undefined,
+      strokeWidth: typeof data.strokeWidth === 'number' ? data.strokeWidth : undefined,
+      radius: typeof data.radius === 'number' ? data.radius : undefined
+    }
+  }
+  if (!COMPONENT_MAP.has(base.componentId)) return null
+  return base
+}
+
+const loadElements = (list: ElementMeta[]): void => {
+  if (!leafer || !elementLayer || !backdropLayer) return
+  editingId.value = null
+  dragging = null
+  rotating = null
+  elementLayer.removeAll(true)
+  nodeMap.clear()
+  elements.value = []
+  setSelectedId(null)
+  backdropLayer.removeAll(true)
+  backdropLayer.add(buildPvTemplate().backdrop)
+  const normalized = list
+    .map((item, index) => normalizeImportedElement(item, index))
+    .filter((item): item is ElementMeta => item !== null)
+  const seen = new Set<string>()
+  normalized.forEach((meta) => {
+    const match = /^el-(\d+)$/.exec(meta.id)
+    if (match) seq = Math.max(seq, Number(match[1]))
+    if (seen.has(meta.id)) meta.id = `${meta.id}-${++seq}`
+    seen.add(meta.id)
+    addElement(meta)
+  })
+  setSelectedId(null)
+  refreshOverlay()
+  emitElements()
 }
 
 const toggleState = (meta: ElementMeta): void => {
@@ -367,6 +714,7 @@ const isRotateHandle = (target: unknown): boolean => {
 
 const handleLeaferPointerDown = (e: IPointerEvent): void => {
   if (e.spaceKey) return
+  if (editingId.value) commitTextEdit()
   const px = e.x
   const py = e.y
 
@@ -414,6 +762,15 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
   }
 }
 
+const handleLeaferDoubleClick = (e: IPointerEvent): void => {
+  if (activeTool.value !== 'select') return
+  const meta = findElementMeta(e.target)
+  if (!meta || meta.kind !== 'text') return
+  setSelectedId(meta.id)
+  refreshOverlay()
+  startTextEdit(meta)
+}
+
 const handleLeaferPointerMove = (e: IPointerEvent): void => {
   if (rotating) {
     const { meta, cx, cy, startAngle, startRotation } = rotating
@@ -456,22 +813,28 @@ const handleLeaferPointerUp = (): void => {
   }
 }
 
-const removeSelected = (): void => {
-  const id = selectedId.value
-  if (!id) return
+const removeElementById = (id: string): void => {
   const node = nodeMap.get(id)
   if (node && elementLayer) elementLayer.remove(node, true)
   nodeMap.delete(id)
   elements.value = elements.value.filter((el) => el.id !== id)
-  emitElements()
-  setSelectedId(null)
+  if (selectedId.value === id) setSelectedId(null)
   refreshOverlay()
+}
+
+const removeSelected = (): void => {
+  const id = selectedId.value
+  if (!id) return
+  if (editingId.value === id) editingId.value = null
+  removeElementById(id)
+  emitElements()
 }
 
 const clearCanvas = (): void => {
   if (elementLayer) elementLayer.removeAll(true)
   if (backdropLayer) backdropLayer.removeAll(true)
   nodeMap.clear()
+  editingId.value = null
   elements.value = []
   emitElements()
   setSelectedId(null)
@@ -501,22 +864,59 @@ const loadTemplate = (): void => {
       rotation: device.rotation
     })
   })
+  buildPvLegendParts().forEach((part) => {
+    const x = Math.round(part.x + TEMPLATE_X)
+    const y = Math.round(part.y + TEMPLATE_Y)
+    if (part.kind === 'text') {
+      const fontSize = part.fontSize ?? 12
+      const { w, h } = measureTextSize(part.text ?? '', fontSize, part.bold)
+      addElement({
+        id: `legend-${++seq}`,
+        componentId: 'text',
+        kind: 'text',
+        label: part.label,
+        text: part.text,
+        fontSize,
+        color: part.color,
+        bold: part.bold,
+        x,
+        y,
+        w,
+        h
+      })
+    } else {
+      addElement({
+        id: `legend-${++seq}`,
+        componentId: 'rect',
+        kind: 'rect',
+        label: part.label,
+        fill: part.fill,
+        stroke: part.stroke,
+        strokeWidth: part.strokeWidth,
+        radius: part.radius,
+        x,
+        y,
+        w: part.w ?? 0,
+        h: part.h ?? 0
+      })
+    }
+  })
   setSelectedId(null)
   refreshOverlay()
 }
 
 const handleKeyDown = (e: KeyboardEvent): void => {
-  if (e.key === 'Escape') {
-    activeTool.value = 'select'
-    setSelectedId(null)
-    refreshOverlay()
-    return
-  }
   const target = e.target as HTMLElement | null
   if (
     target &&
     (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
   ) {
+    return
+  }
+  if (e.key === 'Escape') {
+    activeTool.value = 'select'
+    setSelectedId(null)
+    refreshOverlay()
     return
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId.value) {
@@ -557,12 +957,14 @@ const initLeafer = (): void => {
   leafer.on('pointer.down', handleLeaferPointerDown)
   leafer.on('pointer.move', handleLeaferPointerMove)
   leafer.on('pointer.up', handleLeaferPointerUp)
+  leafer.on('double_click', handleLeaferDoubleClick)
 }
 
 watch(
   () => props.tool,
   (tool) => {
     if (tool === 'select') return
+    if (editingId.value) commitTextEdit()
     setSelectedId(null)
     refreshOverlay()
   }
@@ -600,10 +1002,19 @@ onBeforeUnmount(() => {
   overlayHandle = null
   dragging = null
   rotating = null
+  editingId.value = null
   nodeMap.clear()
 })
 
-defineExpose({ rotateSelected, removeSelected, clearCanvas, loadTemplate })
+defineExpose({
+  rotateSelected,
+  removeSelected,
+  clearCanvas,
+  loadTemplate,
+  updateSelectedText,
+  changeSelectedFontSize,
+  loadElements
+})
 </script>
 
 <style lang="scss" scoped>
@@ -658,6 +1069,28 @@ defineExpose({ rotateSelected, removeSelected, clearCanvas, loadTemplate })
   background-color: #101318;
   background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
   background-size: 20px 20px;
+}
+
+.leafer-view {
+  width: 100%;
+  height: 100%;
+}
+
+.text-editor {
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 2px 2px;
+  border: 1.5px solid #4dabf7;
+  border-radius: 3px;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: rgba(16, 19, 24, 0.92);
+  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
+  caret-color: #4dabf7;
+  white-space: pre;
 }
 
 .ruler-toolbar {

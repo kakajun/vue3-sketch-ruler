@@ -1,5 +1,6 @@
 export type DynamicKind = 'switch' | 'inverter' | 'flow'
 export type ToolId = 'select' | string
+export type ElementKind = 'component' | 'text' | 'rect'
 
 export interface ComponentDef {
   id: string
@@ -23,6 +24,33 @@ export interface ElementMeta {
   state?: number
   dynamic?: DynamicKind
   rotation?: number
+  kind?: ElementKind
+  text?: string
+  fontSize?: number
+  color?: string
+  bold?: boolean
+  align?: 'left' | 'center' | 'right'
+  fill?: string
+  stroke?: string
+  strokeWidth?: number
+  radius?: number
+}
+
+export interface TemplateLegendPart {
+  kind: 'text' | 'rect'
+  label: string
+  x: number
+  y: number
+  w?: number
+  h?: number
+  text?: string
+  fontSize?: number
+  color?: string
+  bold?: boolean
+  fill?: string
+  stroke?: string
+  strokeWidth?: number
+  radius?: number
 }
 
 export interface TemplateDeviceSpec {

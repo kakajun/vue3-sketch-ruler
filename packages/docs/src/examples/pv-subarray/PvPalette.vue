@@ -71,6 +71,17 @@
           清空
         </button>
       </div>
+      <div class="footer-actions">
+        <button type="button" @mousedown.prevent @click="handleExportJson">导出 JSON</button>
+        <button type="button" @mousedown.prevent @click="triggerImport">导入 JSON</button>
+        <input
+          ref="fileInputRef"
+          class="file-input"
+          type="file"
+          accept="application/json,.json"
+          @change="handleImportFile"
+        />
+      </div>
       <div v-if="selectedElement" class="rotate-row">
         <span class="rotate-label">旋转 {{ selectedElement.rotation ?? 0 }}°</span>
         <div class="rotate-actions">
@@ -101,21 +112,54 @@
           </button>
         </div>
       </div>
+      <div v-if="selectedElement?.kind === 'text'" class="text-edit-row">
+        <div class="text-edit-head">
+          <span class="text-edit-label">文本内容</span>
+          <div class="font-size-actions">
+            <button
+              type="button"
+              title="缩小字号"
+              @mousedown.prevent
+              @click="emit('change-font-size', -2)"
+            >
+              A-
+            </button>
+            <span class="font-size-value">{{ selectedElement.fontSize ?? 14 }}px</span>
+            <button
+              type="button"
+              title="放大字号"
+              @mousedown.prevent
+              @click="emit('change-font-size', 2)"
+            >
+              A+
+            </button>
+          </div>
+        </div>
+        <textarea
+          class="text-edit-input"
+          rows="2"
+          spellcheck="false"
+          :value="selectedElement.text ?? ''"
+          @mousedown.stop
+          @input="handleTextInput"
+        />
+      </div>
       <div class="status-line">
         当前工具：{{ activeToolLabel }}
         <template v-if="selectedStateText"> · 状态：{{ selectedStateText }}</template>
       </div>
       <div class="hint">
-        拖圆点旋转（Shift 吸附 15°）· R 旋转 90° · [ ] 微调 15° · Delete 删除 · Esc 取消选择
+        双击文本编辑（Esc 取消 / Ctrl+Enter 确认）· 拖圆点旋转（Shift 吸附 15°）· R 旋转 90° · [ ]
+        微调 15° · Delete 删除 · Esc 取消选择
       </div>
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { COMPONENT_MAP, paletteGroups, SELECT_TOOL_ICON } from './components'
-import { INVERTER_STATE_TEXT } from './constants'
+import { CANVAS_H, CANVAS_W, INVERTER_STATE_TEXT } from './constants'
 import type { ElementMeta, ToolId } from './types'
 
 const props = defineProps<{
@@ -128,9 +172,57 @@ const emit = defineEmits<{
   (e: 'select-tool', tool: ToolId): void
   (e: 'remove-selected'): void
   (e: 'rotate-selected', delta: number): void
+  (e: 'update-text', text: string): void
+  (e: 'change-font-size', delta: number): void
+  (e: 'import-elements', list: ElementMeta[]): void
   (e: 'load-template'): void
   (e: 'clear-canvas'): void
 }>()
+
+const handleTextInput = (e: Event): void => {
+  emit('update-text', (e.target as HTMLTextAreaElement).value)
+}
+
+const fileInputRef = ref<HTMLInputElement | null>(null)
+
+const handleExportJson = (): void => {
+  const payload = {
+    version: 1,
+    canvas: { width: CANVAS_W, height: CANVAS_H },
+    elements: props.elements
+  }
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'pv-subarray.json'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+const triggerImport = (): void => {
+  const input = fileInputRef.value
+  if (!input) return
+  input.value = ''
+  input.click()
+}
+
+const handleImportFile = async (e: Event): Promise<void> => {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const parsed = JSON.parse(text) as { elements?: unknown } | unknown[]
+    const list = Array.isArray(parsed) ? parsed : parsed?.elements
+    if (!Array.isArray(list)) throw new Error('JSON 中缺少 elements 数组')
+    emit('import-elements', list as ElementMeta[])
+  } catch (error) {
+    window.alert(`导入 JSON 失败：${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    input.value = ''
+  }
+}
 
 const activeToolLabel = computed(() => {
   if (props.activeTool === 'select') return '选择'
@@ -147,7 +239,7 @@ const selectedStateText = computed(() => {
 
 const stageTip = computed(() =>
   props.activeTool === 'select'
-    ? '点击元件可选中拖拽；点击动态元件切换状态；拖拽标尺可创建参考线'
+    ? '点击元件可选中拖拽；双击文本编辑；点击动态元件切换状态；拖拽标尺可创建参考线'
     : `点击画布放置「${activeToolLabel.value}」，可连续添加`
 )
 </script>
@@ -395,6 +487,14 @@ const stageTip = computed(() =>
     display: flex;
     gap: 6px;
 
+    & + .footer-actions {
+      margin-top: 6px;
+    }
+
+    .file-input {
+      display: none;
+    }
+
     button {
       flex: 1;
       padding: 5px 6px;
@@ -418,6 +518,73 @@ const stageTip = computed(() =>
       &:disabled {
         opacity: 0.4;
         cursor: not-allowed;
+      }
+    }
+  }
+
+  .text-edit-row {
+    margin-top: 10px;
+
+    .text-edit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+      color: var(--demo-text-dim);
+    }
+
+    .font-size-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      button {
+        min-width: 26px;
+        padding: 2px 5px;
+        border: 1px solid var(--demo-btn-border);
+        border-radius: 5px;
+        background: var(--demo-btn-bg);
+        color: var(--demo-text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        transition:
+          background-color 0.16s,
+          border-color 0.16s;
+
+        &:hover {
+          background: var(--demo-btn-hover);
+          border-color: var(--demo-btn-hover-border);
+        }
+      }
+    }
+
+    .font-size-value {
+      min-width: 34px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--demo-text-dim);
+    }
+
+    .text-edit-input {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 54px;
+      padding: 6px 8px;
+      border: 1px solid var(--demo-btn-border);
+      border-radius: 6px;
+      outline: none;
+      resize: vertical;
+      background: var(--demo-item-bg);
+      color: var(--demo-text-strong);
+      font: inherit;
+      font-size: 12px;
+      line-height: 1.5;
+
+      &:focus {
+        border-color: var(--demo-accent-border);
       }
     }
   }
