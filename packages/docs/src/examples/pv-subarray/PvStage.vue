@@ -931,6 +931,56 @@ const changeSelectedFontSize = (delta: number): void => {
   emitElements()
 }
 
+// ---------- 导出 PNG ----------
+
+const exportPng = async (): Promise<void> => {
+  if (!leafer) return
+  if (editingId.value) commitTextEdit()
+  cancelDrawing()
+  const prevOverlay = overlay?.visible ?? false
+  const prevHandle = overlayHandle?.visible ?? false
+  if (overlay) overlay.visible = false
+  if (overlayHandle) overlayHandle.visible = false
+  leafer.forceRender(undefined, true)
+  try {
+    const source = (leafer.canvas?.view ??
+      leaferContainerRef.value?.querySelector('canvas')) as HTMLCanvasElement | null
+    if (!source) throw new Error('未找到画布')
+    const out = document.createElement('canvas')
+    out.width = source.width
+    out.height = source.height
+    const ctx = out.getContext('2d')
+    if (!ctx) throw new Error('无法创建导出画布')
+    const ratio = Math.min(source.width / CANVAS_W, source.height / CANVAS_H) || 1
+    ctx.fillStyle = '#101318'
+    ctx.fillRect(0, 0, out.width, out.height)
+    const step = 20 * ratio
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.16)'
+    for (let y = 0; y < out.height; y += step) {
+      for (let x = 0; x < out.width; x += step) {
+        ctx.beginPath()
+        ctx.arc(x, y, Math.max(1, ratio), 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    ctx.drawImage(source, 0, 0)
+    const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('生成 PNG 失败')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'pv-subarray.png'
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    window.alert(`导出 PNG 失败：${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    if (overlay) overlay.visible = prevOverlay
+    if (overlayHandle) overlayHandle.visible = prevHandle
+    leafer?.forceRender(undefined, true)
+  }
+}
+
 // ---------- JSON 导入 ----------
 
 const normalizeImportedElement = (raw: unknown, index: number): ElementMeta | null => {
@@ -1433,7 +1483,8 @@ defineExpose({
   loadTemplate,
   updateSelectedText,
   changeSelectedFontSize,
-  loadElements
+  loadElements,
+  exportPng
 })
 </script>
 

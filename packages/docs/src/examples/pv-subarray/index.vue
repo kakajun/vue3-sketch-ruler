@@ -10,6 +10,7 @@
       @update-text="stageRef?.updateSelectedText($event)"
       @change-font-size="stageRef?.changeSelectedFontSize($event)"
       @import-elements="stageRef?.loadElements($event)"
+      @export-png="stageRef?.exportPng()"
       @load-template="stageRef?.loadTemplate()"
       @clear-canvas="stageRef?.clearCanvas()"
     />

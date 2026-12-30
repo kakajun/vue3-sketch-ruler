@@ -98,6 +98,7 @@
           </button>
         </div>
         <div class="footer-actions">
+          <button type="button" @mousedown.prevent @click="emit('export-png')">导出 PNG</button>
           <button type="button" @mousedown.prevent @click="handleExportJson">导出 JSON</button>
           <button type="button" @mousedown.prevent @click="triggerImport">导入 JSON</button>
           <input
@@ -188,6 +189,7 @@
           <li>拖拽标尺创建参考线；滚轮缩放，空格 + 拖拽平移画布</li>
           <li>R 旋转 90° · Shift+R 反向 · [ ] 微调 15° · Delete 删除 · Esc 取消选择</li>
           <li>「导出 JSON」保存布局，修改 JSON 坐标后再「导入 JSON」恢复</li>
+          <li>「导出 PNG」按画布原始分辨率导出整张画布</li>
         </ul>
       </div>
     </div>
@@ -213,6 +215,7 @@ const emit = defineEmits<{
   (e: 'update-text', text: string): void
   (e: 'change-font-size', delta: number): void
   (e: 'import-elements', list: ElementMeta[]): void
+  (e: 'export-png'): void
   (e: 'load-template'): void
   (e: 'clear-canvas'): void
 }>()
