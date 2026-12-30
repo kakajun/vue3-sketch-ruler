@@ -292,7 +292,7 @@ const selectedStateText = computed(() => {
 const stageTip = computed(() =>
   props.activeTool === 'select'
     ? '点击元件可选中拖拽；双击文本编辑；点击动态元件切换状态；拖拽标尺可创建参考线'
-    : `点击画布放置「${activeToolLabel.value}」，可连续添加`
+    : `点击画布放置「${activeToolLabel.value}」，放置后自动切回选择模式`
 )
 </script>
 

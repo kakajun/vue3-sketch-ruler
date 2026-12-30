@@ -550,6 +550,7 @@ const addComponentAt = (componentId: string, centerX: number, centerY: number): 
     },
     true
   )
+  activeTool.value = 'select'
 }
 
 const addTextAt = (centerX: number, centerY: number): void => {
@@ -574,6 +575,7 @@ const addTextAt = (centerX: number, centerY: number): void => {
   }
   addElement(meta, true)
   startTextEdit(meta)
+  activeTool.value = 'select'
 }
 
 // ---------- 常规图形绘制 ----------
@@ -698,11 +700,13 @@ const finishDraw = (): void => {
   if (tool === 'freehand') {
     if (points.length < 6) return
     createPathElement(points, false, '自由绘制')
+    activeTool.value = 'select'
     return
   }
   if (tool === 'line') {
     if (Math.hypot(dx, dy) < MIN_SHAPE_SIZE) return
     createPathElement([startX, startY, currentX, currentY], false, '直线')
+    activeTool.value = 'select'
     return
   }
   if (tool === 'rect') {
@@ -725,6 +729,7 @@ const finishDraw = (): void => {
       },
       true
     )
+    activeTool.value = 'select'
     return
   }
   if (tool === 'circle') {
@@ -748,6 +753,7 @@ const finishDraw = (): void => {
       },
       true
     )
+    activeTool.value = 'select'
     return
   }
   if (tool === 'ellipse') {
@@ -770,6 +776,7 @@ const finishDraw = (): void => {
       },
       true
     )
+    activeTool.value = 'select'
   }
 }
 
@@ -808,6 +815,7 @@ const finishPolygon = (): void => {
   removePolygonPreview()
   if (pts.length < 6) return
   createPathElement(pts, true, '多边形')
+  activeTool.value = 'select'
 }
 
 const cancelPolygon = (): void => {

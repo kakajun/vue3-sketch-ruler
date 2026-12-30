@@ -37,12 +37,7 @@
         </div>
         <div class="stage-tip">{{ stageTip }}</div>
         <div class="footer-actions">
-          <button
-            type="button"
-            :disabled="!selectedId"
-            @mousedown.prevent
-            @click="removeSelected"
-          >
+          <button type="button" :disabled="!selectedId" @mousedown.prevent @click="removeSelected">
             删除选中
           </button>
           <button
@@ -104,12 +99,7 @@
               <button type="button" title="放大" @mousedown.prevent @click.stop="tools.zoomIn">
                 +
               </button>
-              <button
-                type="button"
-                class="wide"
-                @mousedown.prevent
-                @click.stop="tools.reset"
-              >
+              <button type="button" class="wide" @mousedown.prevent @click.stop="tools.reset">
                 还原
               </button>
             </div>
@@ -206,7 +196,11 @@ const paletteGroups: { title: string; items: PaletteItem[] }[] = [
     title: '基础图形',
     items: [
       { id: 'select', label: '选择', icon: icon('<path d="M5 3l14 8-6 2-2 6z"/>') },
-      { id: 'rect', label: '矩形', icon: icon('<rect x="4" y="6" width="16" height="12" rx="1"/>') },
+      {
+        id: 'rect',
+        label: '矩形',
+        icon: icon('<rect x="4" y="6" width="16" height="12" rx="1"/>')
+      },
       {
         id: 'roundRect',
         label: '圆角矩形',
@@ -222,9 +216,7 @@ const paletteGroups: { title: string; items: PaletteItem[] }[] = [
       {
         id: 'star',
         label: '五角星',
-        icon: icon(
-          '<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z"/>'
-        )
+        icon: icon('<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z"/>')
       },
       { id: 'line', label: '直线', icon: icon('<path d="M5 18L19 6"/>') },
       { id: 'arrow', label: '箭头', icon: icon('<path d="M5 18L19 6M12 6h7v7"/>') }
@@ -379,7 +371,7 @@ const selectedElement = computed(
 const stageTip = computed(() =>
   activeTool.value === 'select'
     ? '点击元素可选中并拖拽，拖拽标尺可创建参考线'
-    : `点击画布放置「${activeToolLabel.value}」，可连续添加`
+    : `点击画布放置「${activeToolLabel.value}」，放置后自动切回选择模式`
 )
 
 let leafer: Leafer | null = null
@@ -783,6 +775,7 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
 
   if (activeTool.value !== 'select') {
     addElementAt(activeTool.value, pointX, pointY)
+    activeTool.value = 'select'
     return
   }
 
