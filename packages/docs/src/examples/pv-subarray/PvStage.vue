@@ -94,7 +94,7 @@ import {
 import { CANVAS_H, CANVAS_W, COLOR, TEMPLATE_X, TEMPLATE_Y } from './constants'
 import { COMPONENT_MAP } from './components'
 import { buildSvgNode, resolveComponentGraphic } from './leaferSvg'
-import { buildPvLegendParts, buildPvTemplate } from './template'
+import { buildPvTemplate } from './template'
 import type { ElementMeta, ToolId } from './types'
 
 interface DragState {
@@ -219,7 +219,6 @@ const editorStyle = computed(() => {
 })
 
 let leafer: Leafer | null = null
-let backdropLayer: Group | null = null
 let elementLayer: Group | null = null
 let overlay: Rect | null = null
 let overlayHandle: Ellipse | null = null
@@ -1023,7 +1022,7 @@ const normalizeImportedElement = (raw: unknown, index: number): ElementMeta | nu
 }
 
 const loadElements = (list: ElementMeta[]): void => {
-  if (!leafer || !elementLayer || !backdropLayer) return
+  if (!leafer || !elementLayer) return
   cancelDrawing()
   editingId.value = null
   dragging = null
@@ -1032,8 +1031,6 @@ const loadElements = (list: ElementMeta[]): void => {
   nodeMap.clear()
   elements.value = []
   setSelectedId(null)
-  backdropLayer.removeAll(true)
-  backdropLayer.add(buildPvTemplate().backdrop)
   const normalized = list
     .map((item, index) => normalizeImportedElement(item, index))
     .filter((item): item is ElementMeta => item !== null)
@@ -1238,7 +1235,6 @@ const removeSelected = (): void => {
 const clearCanvas = (): void => {
   cancelDrawing()
   if (elementLayer) elementLayer.removeAll(true)
-  if (backdropLayer) backdropLayer.removeAll(true)
   nodeMap.clear()
   editingId.value = null
   elements.value = []
@@ -1249,35 +1245,16 @@ const clearCanvas = (): void => {
 }
 
 const loadTemplate = (): void => {
-  if (!leafer || !backdropLayer || !elementLayer) return
+  if (!leafer || !elementLayer) return
   clearCanvas()
-  const { backdrop, devices } = buildPvTemplate()
-  backdropLayer.add(backdrop)
-  devices.forEach((device) => {
-    const centerX = device.cx + TEMPLATE_X
-    const centerY = device.cy + TEMPLATE_Y
-    addElement({
-      id: `tpl-${device.varName ?? `c${++seq}`}`,
-      componentId: device.componentId,
-      label: device.label,
-      varName: device.varName,
-      x: Math.round(centerX - device.size / 2),
-      y: Math.round(centerY - device.size / 2),
-      w: device.size,
-      h: device.size,
-      state: device.state,
-      dynamic: device.dynamic,
-      rotation: device.rotation
-    })
-  })
-  buildPvLegendParts().forEach((part) => {
+  buildPvTemplate().forEach((part) => {
     const x = Math.round(part.x + TEMPLATE_X)
     const y = Math.round(part.y + TEMPLATE_Y)
     if (part.kind === 'text') {
       const fontSize = part.fontSize ?? 12
       const { w, h } = measureTextSize(part.text ?? '', fontSize, part.bold)
       addElement({
-        id: `legend-${++seq}`,
+        id: `tpl-${++seq}`,
         componentId: 'text',
         kind: 'text',
         label: part.label,
@@ -1285,14 +1262,15 @@ const loadTemplate = (): void => {
         fontSize,
         color: part.color,
         bold: part.bold,
-        x,
+        align: part.align,
+        x: part.align === 'center' ? Math.round(x - w / 2) : x,
         y,
         w,
         h
       })
-    } else {
+    } else if (part.kind === 'rect') {
       addElement({
-        id: `legend-${++seq}`,
+        id: `tpl-${++seq}`,
         componentId: 'rect',
         kind: 'rect',
         label: part.label,
@@ -1302,8 +1280,38 @@ const loadTemplate = (): void => {
         radius: part.radius,
         x,
         y,
-        w: part.w ?? 0,
-        h: part.h ?? 0
+        w: part.w,
+        h: part.h
+      })
+    } else if (part.kind === 'path') {
+      addElement({
+        id: `tpl-${++seq}`,
+        componentId: 'path',
+        kind: 'path',
+        label: part.label,
+        points: part.points,
+        closed: part.closed,
+        stroke: part.stroke,
+        strokeWidth: part.strokeWidth,
+        fill: part.fill,
+        x,
+        y,
+        w: part.w,
+        h: part.h
+      })
+    } else {
+      addElement({
+        id: `tpl-${part.varName ?? `c${++seq}`}`,
+        componentId: part.componentId,
+        label: part.label,
+        varName: part.varName,
+        x,
+        y,
+        w: part.w,
+        h: part.h,
+        state: part.state,
+        dynamic: part.dynamic,
+        rotation: part.rotation
       })
     }
   })
@@ -1363,9 +1371,8 @@ const initLeafer = (): void => {
     width: CANVAS_W,
     height: CANVAS_H
   })
-  backdropLayer = new Group({ x: TEMPLATE_X, y: TEMPLATE_Y, hittable: false })
   elementLayer = new Group()
-  leafer.add([backdropLayer, elementLayer])
+  leafer.add(elementLayer)
   leafer.on('pointer.down', handleLeaferPointerDown)
   leafer.on('pointer.move', handleLeaferPointerMove)
   leafer.on('pointer.up', handleLeaferPointerUp)
@@ -1410,7 +1417,6 @@ onBeforeUnmount(() => {
     leafer.destroy(true)
     leafer = null
   }
-  backdropLayer = null
   elementLayer = null
   overlay = null
   overlayHandle = null

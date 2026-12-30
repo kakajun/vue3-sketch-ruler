@@ -1,15 +1,79 @@
-import { Group, Line, Rect, Text, type IUI } from 'leafer-ui'
 import { COLOR, TEMPLATE_W } from './constants'
-import type { TemplateDeviceSpec, TemplateLegendPart } from './types'
+import type { DynamicKind } from './types'
 
 // ---------- 模板：光伏子阵（照图集 GF1 / GF3 / PDX1 三方案） ----------
+// 全部拆成独立元件（基础线、矩形、文本、电气元件），不再使用静态底图。
 
-export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpec[] } => {
-  const group = new Group({ hittable: false })
-  const devices: TemplateDeviceSpec[] = []
+const PATH_PAD = 6
 
-  const add = (node: IUI): void => {
-    group.add(node)
+export interface TemplatePart {
+  kind: 'component' | 'text' | 'rect' | 'path'
+  componentId: string
+  label: string
+  x: number
+  y: number
+  w: number
+  h: number
+  varName?: string
+  dynamic?: DynamicKind
+  state?: number
+  rotation?: number
+  text?: string
+  fontSize?: number
+  color?: string
+  bold?: boolean
+  align?: 'left' | 'center' | 'right'
+  fill?: string
+  stroke?: string
+  strokeWidth?: number
+  radius?: number
+  points?: number[]
+  closed?: boolean
+}
+
+export const buildPvTemplate = (): TemplatePart[] => {
+  const parts: TemplatePart[] = []
+
+  const addPath = (
+    points: number[],
+    color: string = COLOR.ink,
+    width = 1.2,
+    fill?: string,
+    closed = false,
+    label = '线条'
+  ): void => {
+    const xs: number[] = []
+    const ys: number[] = []
+    for (let i = 0; i < points.length; i += 2) {
+      xs.push(points[i])
+      ys.push(points[i + 1])
+    }
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+    const x = Math.round(minX - PATH_PAD)
+    const y = Math.round(minY - PATH_PAD)
+    const w = Math.max(1, Math.round(maxX - minX + PATH_PAD * 2))
+    const h = Math.max(1, Math.round(maxY - minY + PATH_PAD * 2))
+    const localPoints = points.map(
+      (value, i) => Math.round((i % 2 === 0 ? value - x : value - y) * 10) / 10
+    )
+    if (closed) localPoints.push(localPoints[0], localPoints[1])
+    parts.push({
+      kind: 'path',
+      componentId: 'path',
+      label,
+      x,
+      y,
+      w,
+      h,
+      points: localPoints,
+      closed,
+      stroke: color,
+      strokeWidth: width,
+      fill: closed ? fill : undefined
+    })
   }
 
   const addLine = (
@@ -20,14 +84,7 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     color: string = COLOR.ink,
     width = 1.3
   ): void => {
-    add(
-      new Line({
-        points: [x1, y1, x2, y2],
-        stroke: color,
-        strokeWidth: width,
-        strokeCap: 'round'
-      })
-    )
+    addPath([x1, y1, x2, y2], color, width, undefined, false, '连线')
   }
 
   const addRect = (
@@ -38,20 +95,22 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     fill: string | undefined,
     stroke?: string,
     sw = 1.1,
-    rx = 0
+    rx = 0,
+    label = '图形'
   ): void => {
-    add(
-      new Rect({
-        x,
-        y,
-        width,
-        height,
-        fill,
-        stroke,
-        strokeWidth: stroke ? sw : 0,
-        cornerRadius: rx
-      })
-    )
+    parts.push({
+      kind: 'rect',
+      componentId: 'rect',
+      label,
+      x,
+      y,
+      w: width,
+      h: height,
+      fill,
+      stroke,
+      strokeWidth: stroke ? sw : 0,
+      radius: rx
+    })
   }
 
   const addText = (
@@ -64,19 +123,20 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     bold = false
   ): void => {
     const isMiddle = anchor === 'middle'
-    add(
-      new Text({
-        x: isMiddle ? x - 200 : x,
-        y: y - size * 0.82,
-        width: isMiddle ? 400 : undefined,
-        text,
-        fontSize: size,
-        fontFamily: 'Microsoft YaHei, SimHei, sans-serif',
-        fontWeight: bold ? 700 : 400,
-        textAlign: isMiddle ? 'center' : 'left',
-        fill: color
-      })
-    )
+    parts.push({
+      kind: 'text',
+      componentId: 'text',
+      label: text.length > 14 ? `${text.slice(0, 14)}…` : text,
+      x,
+      y: y - size * 0.82,
+      w: 0,
+      h: 0,
+      text,
+      fontSize: size,
+      color,
+      bold,
+      align: isMiddle ? 'center' : 'left'
+    })
   }
 
   const addPoly = (
@@ -85,16 +145,7 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     width = 1.2,
     fill?: string
   ): void => {
-    add(
-      new Line({
-        points,
-        fill,
-        stroke: color,
-        strokeWidth: width,
-        strokeJoin: 'round',
-        strokeCap: 'round'
-      })
-    )
+    addPath(points, color, width, fill, false, '折线')
   }
 
   const addArrow = (
@@ -131,12 +182,24 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     size: number,
     extra?: {
       varName?: string
-      dynamic?: TemplateDeviceSpec['dynamic']
+      dynamic?: DynamicKind
       state?: number
       rotation?: number
     }
   ): void => {
-    devices.push({ componentId, label, cx, cy, size, ...extra })
+    parts.push({
+      kind: 'component',
+      componentId,
+      label,
+      x: Math.round(cx - size / 2),
+      y: Math.round(cy - size / 2),
+      w: size,
+      h: size,
+      varName: extra?.varName,
+      dynamic: extra?.dynamic,
+      state: extra?.state,
+      rotation: extra?.rotation
+    })
   }
 
   // 标题
@@ -156,7 +219,7 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
     [960, '方案 PDX1 · 直流配电箱']
   ]
   schemes.forEach(([x0, name]) => {
-    addRect(x0, 92, 456, 800, COLOR.schemeBg, COLOR.border, 1, 4)
+    addRect(x0, 92, 456, 800, COLOR.schemeBg, COLOR.border, 1, 4, '方案背景')
     addText(x0 + 228, 116, name, 14, COLOR.cyan, 'middle', true)
     addLine(x0 + 24, 126, x0 + 432, 126, COLOR.border, 0.8)
   })
@@ -283,63 +346,21 @@ export const buildPvTemplate = (): { backdrop: Group; devices: TemplateDeviceSpe
   addText(cx, 490, '区域直流配电箱', 11, COLOR.cyan, 'middle', true)
   addText(cx, 516, 'QD→FL→HOE→BPC→分路', 10, COLOR.dim, 'middle')
 
-  return { backdrop: group, devices }
-}
-
-// ---------- 图例：拆成可独立编辑/移动的矩形与文本元件 ----------
-
-export const buildPvLegendParts = (): TemplateLegendPart[] => {
-  const parts: TemplateLegendPart[] = []
-  const rows: [string, string][] = [
+  // ---------- 图例 ----------
+  const legendRows: [string, string][] = [
     [COLOR.red, '1 = 运行 / 合闸 / 连通'],
     [COLOR.green, '0 = 停机 / 分闸 / 断开'],
     [COLOR.amber, '2 = 故障 / 告警']
   ]
-  const y = 760
+  const legendY = 760
   for (const x of [60, 528, 996]) {
-    parts.push({
-      kind: 'rect',
-      label: '图例背景',
-      x,
-      y,
-      w: 210,
-      h: 74,
-      fill: COLOR.legendBg,
-      stroke: '#2B333B',
-      strokeWidth: 1,
-      radius: 4
-    })
-    parts.push({
-      kind: 'text',
-      label: '图例标题',
-      x: x + 10,
-      y: y + 9,
-      text: '图例 / 点位约定',
-      fontSize: 11,
-      color: COLOR.ink,
-      bold: true
-    })
-    rows.forEach(([color, label], i) => {
-      parts.push({
-        kind: 'rect',
-        label: '图例色块',
-        x: x + 12,
-        y: y + 28 + i * 15,
-        w: 9,
-        h: 9,
-        fill: color,
-        radius: 1
-      })
-      parts.push({
-        kind: 'text',
-        label: '图例文本',
-        x: x + 27,
-        y: y + 28 + i * 15,
-        text: label,
-        fontSize: 10,
-        color: COLOR.dim
-      })
+    addRect(x, legendY, 210, 74, COLOR.legendBg, '#2B333B', 1, 4, '图例背景')
+    addText(x + 10, legendY + 18, '图例 / 点位约定', 11, COLOR.ink, 'start', true)
+    legendRows.forEach(([color, label], i) => {
+      addRect(x + 12, legendY + 28 + i * 15, 9, 9, color, undefined, 1.1, 1, '图例色块')
+      addText(x + 27, legendY + 36 + i * 15, label, 10, COLOR.dim)
     })
   }
+
   return parts
 }
