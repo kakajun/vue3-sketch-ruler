@@ -7,7 +7,28 @@
       </div>
     </div>
 
-    <div class="panel-body">
+    <div class="panel-tabs">
+      <button
+        type="button"
+        class="panel-tab"
+        :class="{ active: activeTab === 'elements' }"
+        @mousedown.prevent
+        @click="activeTab = 'elements'"
+      >
+        元件
+      </button>
+      <button
+        type="button"
+        class="panel-tab"
+        :class="{ active: activeTab === 'tools' }"
+        @mousedown.prevent
+        @click="activeTab = 'tools'"
+      >
+        功能 / 说明
+      </button>
+    </div>
+
+    <div v-show="activeTab === 'elements'" class="panel-body">
       <button
         type="button"
         class="tool-select"
@@ -24,8 +45,18 @@
       </button>
 
       <section v-for="group in paletteGroups" :key="group.title" class="palette-group">
-        <div class="group-title">{{ group.title }}</div>
-        <div class="palette-grid">
+        <button
+          type="button"
+          class="group-title"
+          :aria-expanded="expandedGroups.has(group.title)"
+          @mousedown.prevent
+          @click="toggleGroup(group.title)"
+        >
+          <span class="group-arrow" :class="{ open: expandedGroups.has(group.title) }">▸</span>
+          <span>{{ group.title }}</span>
+          <span class="group-count">{{ group.items.length }}</span>
+        </button>
+        <div v-show="expandedGroups.has(group.title)" class="palette-grid">
           <button
             v-for="item in group.items"
             :key="item.id"
@@ -43,114 +74,133 @@
       </section>
     </div>
 
-    <div class="panel-footer">
-      <div class="footer-head">
-        <span class="badge">{{ activeTool === 'select' ? '选择模式' : '添加模式' }}</span>
-        <span v-if="selectedElement" class="metric">
-          选中：{{ selectedElement.label }} ({{ selectedElement.x }}, {{ selectedElement.y }})
-        </span>
-        <span v-else class="metric">元件 {{ elements.length }}</span>
-      </div>
-      <div class="stage-tip">{{ stageTip }}</div>
-      <div class="footer-actions">
-        <button
-          type="button"
-          :disabled="!selectedElement"
-          @mousedown.prevent
-          @click="emit('remove-selected')"
-        >
-          删除选中
-        </button>
-        <button type="button" @mousedown.prevent @click="emit('load-template')">重置模板</button>
-        <button
-          type="button"
-          :disabled="!elements.length"
-          @mousedown.prevent
-          @click="emit('clear-canvas')"
-        >
-          清空
-        </button>
-      </div>
-      <div class="footer-actions">
-        <button type="button" @mousedown.prevent @click="handleExportJson">导出 JSON</button>
-        <button type="button" @mousedown.prevent @click="triggerImport">导入 JSON</button>
-        <input
-          ref="fileInputRef"
-          class="file-input"
-          type="file"
-          accept="application/json,.json"
-          @change="handleImportFile"
-        />
-      </div>
-      <div v-if="selectedElement" class="rotate-row">
-        <span class="rotate-label">旋转 {{ selectedElement.rotation ?? 0 }}°</span>
-        <div class="rotate-actions">
-          <button
-            type="button"
-            title="逆时针旋转 90°（Shift+R）"
-            @mousedown.prevent
-            @click="emit('rotate-selected', -90)"
-          >
-            ↺ 90°
-          </button>
-          <button
-            type="button"
-            title="顺时针旋转 90°（R）"
-            @mousedown.prevent
-            @click="emit('rotate-selected', 90)"
-          >
-            ↻ 90°
-          </button>
-          <button
-            type="button"
-            title="重置角度"
-            :disabled="!(selectedElement.rotation ?? 0)"
-            @mousedown.prevent
-            @click="emit('rotate-selected', -(selectedElement.rotation ?? 0))"
-          >
-            归零
-          </button>
+    <div v-show="activeTab === 'tools'" class="panel-footer tools-footer">
+      <div class="tool-section">
+        <div class="tool-section-title">当前状态</div>
+        <div class="footer-head">
+          <span class="badge">{{ activeTool === 'select' ? '选择模式' : '添加模式' }}</span>
+          <span v-if="selectedElement" class="metric">
+            选中：{{ selectedElement.label }} ({{ selectedElement.x }}, {{ selectedElement.y }})
+          </span>
+          <span v-else class="metric">元件 {{ elements.length }}</span>
+        </div>
+        <div class="stage-tip">{{ stageTip }}</div>
+        <div class="status-line">
+          当前工具：{{ activeToolLabel }}
+          <template v-if="selectedStateText"> · 状态：{{ selectedStateText }}</template>
         </div>
       </div>
-      <div v-if="selectedElement?.kind === 'text'" class="text-edit-row">
-        <div class="text-edit-head">
-          <span class="text-edit-label">文本内容</span>
-          <div class="font-size-actions">
+
+      <div class="tool-section">
+        <div class="tool-section-title">画布操作</div>
+        <div class="footer-actions">
+          <button
+            type="button"
+            :disabled="!selectedElement"
+            @mousedown.prevent
+            @click="emit('remove-selected')"
+          >
+            删除选中
+          </button>
+          <button type="button" @mousedown.prevent @click="emit('load-template')">重置模板</button>
+          <button
+            type="button"
+            :disabled="!elements.length"
+            @mousedown.prevent
+            @click="emit('clear-canvas')"
+          >
+            清空
+          </button>
+        </div>
+        <div class="footer-actions">
+          <button type="button" @mousedown.prevent @click="handleExportJson">导出 JSON</button>
+          <button type="button" @mousedown.prevent @click="triggerImport">导入 JSON</button>
+          <input
+            ref="fileInputRef"
+            class="file-input"
+            type="file"
+            accept="application/json,.json"
+            @change="handleImportFile"
+          />
+        </div>
+      </div>
+
+      <div v-if="selectedElement" class="tool-section">
+        <div class="tool-section-title">选中元件</div>
+        <div class="rotate-row">
+          <span class="rotate-label">旋转 {{ selectedElement.rotation ?? 0 }}°</span>
+          <div class="rotate-actions">
             <button
               type="button"
-              title="缩小字号"
+              title="逆时针旋转 90°（Shift+R）"
               @mousedown.prevent
-              @click="emit('change-font-size', -2)"
+              @click="emit('rotate-selected', -90)"
             >
-              A-
+              ↺ 90°
             </button>
-            <span class="font-size-value">{{ selectedElement.fontSize ?? 14 }}px</span>
             <button
               type="button"
-              title="放大字号"
+              title="顺时针旋转 90°（R）"
               @mousedown.prevent
-              @click="emit('change-font-size', 2)"
+              @click="emit('rotate-selected', 90)"
             >
-              A+
+              ↻ 90°
+            </button>
+            <button
+              type="button"
+              title="重置角度"
+              :disabled="!(selectedElement.rotation ?? 0)"
+              @mousedown.prevent
+              @click="emit('rotate-selected', -(selectedElement.rotation ?? 0))"
+            >
+              归零
             </button>
           </div>
         </div>
-        <textarea
-          class="text-edit-input"
-          rows="2"
-          spellcheck="false"
-          :value="selectedElement.text ?? ''"
-          @mousedown.stop
-          @input="handleTextInput"
-        />
+        <div v-if="selectedElement.kind === 'text'" class="text-edit-row">
+          <div class="text-edit-head">
+            <span class="text-edit-label">文本内容</span>
+            <div class="font-size-actions">
+              <button
+                type="button"
+                title="缩小字号"
+                @mousedown.prevent
+                @click="emit('change-font-size', -2)"
+              >
+                A-
+              </button>
+              <span class="font-size-value">{{ selectedElement.fontSize ?? 14 }}px</span>
+              <button
+                type="button"
+                title="放大字号"
+                @mousedown.prevent
+                @click="emit('change-font-size', 2)"
+              >
+                A+
+              </button>
+            </div>
+          </div>
+          <textarea
+            class="text-edit-input"
+            rows="2"
+            spellcheck="false"
+            :value="selectedElement.text ?? ''"
+            @mousedown.stop
+            @input="handleTextInput"
+          />
+        </div>
       </div>
-      <div class="status-line">
-        当前工具：{{ activeToolLabel }}
-        <template v-if="selectedStateText"> · 状态：{{ selectedStateText }}</template>
-      </div>
-      <div class="hint">
-        双击文本编辑（Esc 取消 / Ctrl+Enter 确认）· 拖圆点旋转（Shift 吸附 15°）· R 旋转 90° · [ ]
-        微调 15° · Delete 删除 · Esc 取消选择
+
+      <div class="tool-section">
+        <div class="tool-section-title">操作说明</div>
+        <ul class="hint-list">
+          <li>点击元件选中 / 拖拽移动；拖拽圆点旋转（Shift 吸附 15°）</li>
+          <li>双击文本编辑（Esc 取消 / Ctrl+Enter 确认），也可在「选中元件」中改内容与字号</li>
+          <li>点击动态元件切换运行 / 停机 / 故障状态</li>
+          <li>拖拽标尺创建参考线；滚轮缩放，空格 + 拖拽平移画布</li>
+          <li>R 旋转 90° · Shift+R 反向 · [ ] 微调 15° · Delete 删除 · Esc 取消选择</li>
+          <li>「导出 JSON」保存布局，修改 JSON 坐标后再「导入 JSON」恢复</li>
+        </ul>
       </div>
     </div>
   </aside>
@@ -184,6 +234,17 @@ const handleTextInput = (e: Event): void => {
 }
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const activeTab = ref<'elements' | 'tools'>('elements')
+const expandedGroups = ref<Set<string>>(
+  new Set(paletteGroups.length ? [paletteGroups[0].title] : [])
+)
+
+const toggleGroup = (title: string): void => {
+  const next = new Set(expandedGroups.value)
+  if (next.has(title)) next.delete(title)
+  else next.add(title)
+  expandedGroups.value = next
+}
 
 const handleExportJson = (): void => {
   const payload = {
@@ -276,6 +337,43 @@ const stageTip = computed(() =>
   }
 }
 
+.panel-tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--demo-divider);
+  background: var(--demo-panel-bg);
+}
+
+.panel-tab {
+  flex: 1;
+  padding: 7px 6px 8px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--demo-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 0.16s,
+    background-color 0.16s,
+    border-color 0.16s;
+
+  &:hover {
+    background: var(--demo-item-hover);
+    color: var(--demo-item-hover-text);
+  }
+
+  &.active {
+    border-bottom-color: var(--demo-accent-border);
+    color: var(--demo-accent);
+    font-weight: 600;
+  }
+}
+
 .panel-body {
   flex: 1;
   min-height: 0;
@@ -358,17 +456,54 @@ const stageTip = computed(() =>
   .group-title {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 14px 4px 8px;
+    gap: 6px;
+    width: 100%;
+    margin: 14px 0 8px;
+    padding: 3px 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
     font-size: 12px;
     letter-spacing: 0.04em;
     color: var(--demo-text-muted);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 0.16s,
+      color 0.16s;
+
+    &:hover {
+      background: var(--demo-item-hover);
+      color: var(--demo-item-hover-text);
+    }
 
     &::after {
       content: '';
       flex: 1;
       height: 1px;
       background: var(--demo-divider);
+    }
+
+    .group-arrow {
+      display: inline-block;
+      font-size: 10px;
+      line-height: 1;
+      transition: transform 0.16s;
+
+      &.open {
+        transform: rotate(90deg);
+      }
+    }
+
+    .group-count {
+      padding: 0 5px;
+      border-radius: 8px;
+      background: var(--demo-item-bg);
+      color: var(--demo-text-dim);
+      font-size: 10px;
+      line-height: 16px;
+      letter-spacing: 0;
     }
   }
 }
@@ -437,6 +572,56 @@ const stageTip = computed(() =>
   line-height: 1.6;
   color: var(--demo-text-muted);
   transition: background-color 0.2s;
+
+  &.tools-footer {
+    flex: 1;
+    min-height: 0;
+    padding: 12px 12px 16px;
+    border-top: none;
+    overflow-y: auto;
+
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: var(--demo-scrollbar);
+      border-radius: 3px;
+    }
+  }
+
+  .tool-section {
+    & + .tool-section {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--demo-divider);
+    }
+
+    .tool-section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 8px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: var(--demo-text-muted);
+
+      &::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--demo-divider);
+      }
+    }
+
+    .footer-actions {
+      margin-top: 0;
+    }
+
+    .rotate-row {
+      margin-top: 0;
+    }
+  }
 
   .footer-head {
     display: flex;
@@ -594,8 +779,15 @@ const stageTip = computed(() =>
     color: var(--demo-accent);
   }
 
-  .hint {
-    margin-top: 2px;
+  .hint-list {
+    margin: 0;
+    padding-left: 16px;
+    line-height: 1.7;
+    color: var(--demo-text-dim);
+
+    li + li {
+      margin-top: 4px;
+    }
   }
 }
 </style>
