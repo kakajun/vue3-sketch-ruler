@@ -29,21 +29,6 @@
     </div>
 
     <div v-show="activeTab === 'elements'" class="panel-body">
-      <button
-        type="button"
-        class="tool-select"
-        :class="{ active: activeTool === 'select' }"
-        title="选择模式（Esc）"
-        @mousedown.prevent
-        @click="emit('select-tool', 'select')"
-      >
-        <span class="tool-select-icon" v-html="SELECT_TOOL_ICON" />
-        <span class="tool-select-text">
-          <span class="tool-select-title">选择模式</span>
-          <span class="tool-select-desc">点击选中 / 拖拽移动 / 点击动态元件切换状态</span>
-        </span>
-      </button>
-
       <section v-for="group in paletteGroups" :key="group.title" class="palette-group">
         <button
           type="button"
@@ -197,6 +182,9 @@
           <li>点击元件选中 / 拖拽移动；拖拽圆点旋转（Shift 吸附 15°）</li>
           <li>双击文本编辑（Esc 取消 / Ctrl+Enter 确认），也可在「选中元件」中改内容与字号</li>
           <li>点击动态元件切换运行 / 停机 / 故障状态</li>
+          <li
+            >常规工具可拖拽绘制直线、矩形、圆形、椭圆与自由曲线；多边形逐点点击，双击或回车完成</li
+          >
           <li>拖拽标尺创建参考线；滚轮缩放，空格 + 拖拽平移画布</li>
           <li>R 旋转 90° · Shift+R 反向 · [ ] 微调 15° · Delete 删除 · Esc 取消选择</li>
           <li>「导出 JSON」保存布局，修改 JSON 坐标后再「导入 JSON」恢复</li>
@@ -208,7 +196,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { COMPONENT_MAP, paletteGroups, SELECT_TOOL_ICON } from './components'
+import { paletteGroups, TOOL_MAP } from './components'
 import { CANVAS_H, CANVAS_W, INVERTER_STATE_TEXT } from './constants'
 import type { ElementMeta, ToolId } from './types'
 
@@ -287,7 +275,7 @@ const handleImportFile = async (e: Event): Promise<void> => {
 
 const activeToolLabel = computed(() => {
   if (props.activeTool === 'select') return '选择'
-  return COMPONENT_MAP.get(props.activeTool)?.label ?? props.activeTool
+  return TOOL_MAP.get(props.activeTool)?.label ?? props.activeTool
 })
 
 const selectedStateText = computed(() => {
@@ -390,68 +378,6 @@ const stageTip = computed(() =>
   }
 }
 
-.tool-select {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 8px 0 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--demo-btn-border);
-  border-radius: 8px;
-  background: var(--demo-item-bg);
-  color: var(--demo-item-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 0.16s,
-    border-color 0.16s,
-    color 0.16s;
-
-  &:hover {
-    background: var(--demo-item-hover);
-    color: var(--demo-item-hover-text);
-  }
-
-  &.active {
-    border-color: var(--demo-accent-border);
-    background: var(--demo-item-active-bg);
-    color: var(--demo-accent);
-  }
-}
-
-.tool-select-icon {
-  flex-shrink: 0;
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-
-  :deep(svg) {
-    width: 100%;
-    height: 100%;
-  }
-}
-
-.tool-select-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.tool-select-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: inherit;
-}
-
-.tool-select-desc {
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--demo-text-muted);
-}
-
 .palette-group {
   .group-title {
     display: flex;
@@ -506,6 +432,10 @@ const stageTip = computed(() =>
       letter-spacing: 0;
     }
   }
+}
+
+.palette-group:first-child .group-title {
+  margin-top: 8px;
 }
 
 .palette-grid {

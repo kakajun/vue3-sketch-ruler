@@ -1,6 +1,6 @@
 export type DynamicKind = 'switch' | 'inverter' | 'flow'
 export type ToolId = 'select' | string
-export type ElementKind = 'component' | 'text' | 'rect'
+export type ElementKind = 'component' | 'text' | 'rect' | 'ellipse' | 'path'
 
 export interface ComponentDef {
   id: string
@@ -34,6 +34,8 @@ export interface ElementMeta {
   stroke?: string
   strokeWidth?: number
   radius?: number
+  points?: number[]
+  closed?: boolean
 }
 
 export interface TemplateLegendPart {

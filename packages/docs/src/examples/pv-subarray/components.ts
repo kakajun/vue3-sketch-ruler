@@ -9,6 +9,7 @@ import bpcDcdcSvg from './svgs/bpc-dcdc.svg?raw'
 import breakerSvg from './svgs/breaker.svg?raw'
 import breakerOffSvg from './svgs/breaker-off.svg?raw'
 import busbarSvg from './svgs/busbar.svg?raw'
+import circleSvg from './svgs/circle.svg?raw'
 import combinerBoxSvg from './svgs/combiner-box.svg?raw'
 import ctSvg from './svgs/ct.svg?raw'
 import dcBusSvg from './svgs/dc-bus.svg?raw'
@@ -19,14 +20,18 @@ import disconnectorOffSvg from './svgs/disconnector-off.svg?raw'
 import earthSvg from './svgs/earth.svg?raw'
 import earthSwitchSvg from './svgs/earth-switch.svg?raw'
 import earthSwitchOffSvg from './svgs/earth-switch-off.svg?raw'
+import ellipseSvg from './svgs/ellipse.svg?raw'
 import flShuntSvg from './svgs/fl-shunt.svg?raw'
+import freehandSvg from './svgs/freehand.svg?raw'
 import fuseSvg from './svgs/fuse.svg?raw'
 import grid10kvSvg from './svgs/grid-10kv.svg?raw'
 import gridTieCabinetSvg from './svgs/grid-tie-cabinet.svg?raw'
 import hoeSensorSvg from './svgs/hoe-sensor.svg?raw'
 import inverterStringSvg from './svgs/inverter-string.svg?raw'
+import lineSvg from './svgs/line.svg?raw'
 import loadSwitchSvg from './svgs/load-switch.svg?raw'
 import panelCabinetSvg from './svgs/panel-cabinet.svg?raw'
+import polygonSvg from './svgs/polygon.svg?raw'
 import powerArrowSvg from './svgs/power-arrow.svg?raw'
 import ptSvg from './svgs/pt.svg?raw'
 import pvArraySvg from './svgs/pv-array.svg?raw'
@@ -37,12 +42,72 @@ import pvPanelSvg from './svgs/pv-panel.svg?raw'
 import pvStringSvg from './svgs/pv-string.svg?raw'
 import pvcDcdcSvg from './svgs/pvc-dcdc.svg?raw'
 import qdBreakerSvg from './svgs/qd-breaker.svg?raw'
+import rectSvg from './svgs/rect.svg?raw'
 import spdSvg from './svgs/spd.svg?raw'
 import textSvg from './svgs/text.svg?raw'
 import transformerSvg from './svgs/transformer.svg?raw'
 import transformer3wSvg from './svgs/transformer-3w.svg?raw'
 
 export const SELECT_TOOL_ICON = selectToolSvg
+
+export const GENERAL_TOOLS: ComponentDef[] = [
+  {
+    id: 'select',
+    label: '选择',
+    group: '常规',
+    svg: selectToolSvg,
+    size: 0
+  },
+  {
+    id: 'freehand',
+    label: '自由绘制',
+    group: '常规',
+    svg: freehandSvg,
+    size: 0
+  },
+  {
+    id: 'line',
+    label: '直线',
+    group: '常规',
+    svg: lineSvg,
+    size: 0
+  },
+  {
+    id: 'rect',
+    label: '矩形',
+    group: '常规',
+    svg: rectSvg,
+    size: 0
+  },
+  {
+    id: 'circle',
+    label: '圆形',
+    group: '常规',
+    svg: circleSvg,
+    size: 0
+  },
+  {
+    id: 'ellipse',
+    label: '椭圆',
+    group: '常规',
+    svg: ellipseSvg,
+    size: 0
+  },
+  {
+    id: 'polygon',
+    label: '多边形',
+    group: '常规',
+    svg: polygonSvg,
+    size: 0
+  },
+  {
+    id: 'text',
+    label: '文本',
+    group: '常规',
+    svg: textSvg,
+    size: 120
+  }
+]
 
 export const COMPONENTS: ComponentDef[] = [
   // ---------- 开关保护 ----------
@@ -307,21 +372,16 @@ export const COMPONENTS: ComponentDef[] = [
     group: '配电负载',
     svg: earthSvg,
     size: 48
-  },
-
-  // ---------- 标注 ----------
-  {
-    id: 'text',
-    label: '文本',
-    group: '标注',
-    svg: textSvg,
-    size: 120
   }
 ]
 
-export const GROUP_ORDER = ['开关保护', '变换逆变', '计量传感', '光伏汇流', '配电负载', '标注']
+export const GROUP_ORDER = ['开关保护', '变换逆变', '计量传感', '光伏汇流', '配电负载']
 export const COMPONENT_MAP = new Map(COMPONENTS.map((comp) => [comp.id, comp]))
-export const paletteGroups = GROUP_ORDER.map((title) => ({
-  title,
-  items: COMPONENTS.filter((comp) => comp.group === title)
-}))
+export const TOOL_MAP = new Map([...GENERAL_TOOLS, ...COMPONENTS].map((tool) => [tool.id, tool]))
+export const paletteGroups = [
+  { title: '常规', items: GENERAL_TOOLS },
+  ...GROUP_ORDER.map((title) => ({
+    title,
+    items: COMPONENTS.filter((comp) => comp.group === title)
+  }))
+]

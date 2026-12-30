@@ -80,7 +80,17 @@ import { SketchRuler } from 'vue3-sketch-ruler'
 import type { PaletteType } from 'vue3-sketch-ruler'
 import 'vue3-sketch-ruler/lib/style.css'
 import { useAppStore } from '@/store/app'
-import { Box, Ellipse, Group, Leafer, Rect, Text, type IPointerEvent, type IUI } from 'leafer-ui'
+import {
+  Box,
+  Ellipse,
+  Group,
+  Leafer,
+  Line,
+  Rect,
+  Text,
+  type IPointerEvent,
+  type IUI
+} from 'leafer-ui'
 import { CANVAS_H, CANVAS_W, COLOR, TEMPLATE_X, TEMPLATE_Y } from './constants'
 import { COMPONENT_MAP } from './components'
 import { buildSvgNode, resolveComponentGraphic } from './leaferSvg'
@@ -106,6 +116,15 @@ interface RotateState {
   startRotation: number
 }
 
+interface DrawState {
+  tool: string
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  points: number[]
+}
+
 const OVERLAY_MARGIN = 4
 const HANDLE_RADIUS = 6
 const HANDLE_DISTANCE = 22
@@ -114,6 +133,13 @@ const TEXT_LINE_HEIGHT = 1.4
 const TEXT_PAD_X = 8
 const TEXT_PAD_Y = 8
 const DEFAULT_FONT_SIZE = 14
+const SHAPE_STROKE = '#8ecaff'
+const SHAPE_FILL = 'rgba(77, 171, 247, 0.14)'
+const SHAPE_STROKE_WIDTH = 1.5
+const MIN_SHAPE_SIZE = 4
+const HIT_PAD = 6
+const FREEHAND_MIN_DIST = 2
+const DRAW_TOOL_IDS = new Set(['line', 'rect', 'circle', 'ellipse', 'freehand', 'polygon'])
 
 const props = defineProps<{ tool: ToolId }>()
 
@@ -199,6 +225,10 @@ let overlay: Rect | null = null
 let overlayHandle: Ellipse | null = null
 let dragging: DragState | null = null
 let rotating: RotateState | null = null
+let drawState: DrawState | null = null
+let drawPreview: IUI | null = null
+let polygonPoints: number[] = []
+let polygonPreview: Line | null = null
 let resizeObserver: ResizeObserver | null = null
 let seq = 0
 const nodeMap = new Map<string, Box>()
@@ -330,6 +360,55 @@ const buildElementNode = (meta: ElementMeta): Box => {
       hitFill: 'all',
       data: { elId: meta.id }
     })
+  }
+  if (meta.kind === 'ellipse') {
+    const box = new Box({
+      x: meta.x,
+      y: meta.y,
+      width: meta.w,
+      height: meta.h,
+      rotation: meta.rotation ?? 0,
+      origin: 'center',
+      hitFill: 'all',
+      data: { elId: meta.id }
+    })
+    box.add(
+      new Ellipse({
+        x: 0,
+        y: 0,
+        width: meta.w,
+        height: meta.h,
+        fill: meta.fill,
+        stroke: meta.stroke,
+        strokeWidth: meta.stroke ? (meta.strokeWidth ?? 1) : 0,
+        hittable: false
+      })
+    )
+    return box
+  }
+  if (meta.kind === 'path') {
+    const box = new Box({
+      x: meta.x,
+      y: meta.y,
+      width: meta.w,
+      height: meta.h,
+      rotation: meta.rotation ?? 0,
+      origin: 'center',
+      hitFill: 'all',
+      data: { elId: meta.id }
+    })
+    box.add(
+      new Line({
+        points: meta.points ?? [],
+        stroke: meta.stroke ?? SHAPE_STROKE,
+        strokeWidth: meta.strokeWidth ?? SHAPE_STROKE_WIDTH,
+        fill: meta.closed ? meta.fill : undefined,
+        strokeCap: 'round',
+        strokeJoin: 'round',
+        hittable: false
+      })
+    )
+    return box
   }
   const box = new Box({
     x: meta.x,
@@ -498,6 +577,269 @@ const addTextAt = (centerX: number, centerY: number): void => {
   startTextEdit(meta)
 }
 
+// ---------- 常规图形绘制 ----------
+
+const removeDrawPreview = (): void => {
+  if (drawPreview && leafer) {
+    if (drawPreview.parent) leafer.remove(drawPreview)
+  }
+  drawPreview = null
+}
+
+const updateDrawPreview = (): void => {
+  if (!leafer || !drawState) return
+  const { tool, startX, startY, currentX, currentY, points } = drawState
+  if (!drawPreview) {
+    if (tool === 'rect') {
+      drawPreview = new Rect({
+        fill: 'transparent',
+        stroke: SHAPE_STROKE,
+        strokeWidth: 1.2,
+        dashPattern: [4, 3],
+        hittable: false
+      })
+    } else if (tool === 'circle' || tool === 'ellipse') {
+      drawPreview = new Ellipse({
+        fill: 'transparent',
+        stroke: SHAPE_STROKE,
+        strokeWidth: 1.2,
+        dashPattern: [4, 3],
+        hittable: false
+      })
+    } else {
+      drawPreview = new Line({
+        stroke: SHAPE_STROKE,
+        strokeWidth: SHAPE_STROKE_WIDTH,
+        strokeCap: 'round',
+        strokeJoin: 'round',
+        hittable: false
+      })
+    }
+    leafer.add(drawPreview)
+  }
+  const x = Math.min(startX, currentX)
+  const y = Math.min(startY, currentY)
+  const w = Math.abs(currentX - startX)
+  const h = Math.abs(currentY - startY)
+  if (tool === 'rect') {
+    drawPreview.set({ x, y, width: w, height: h })
+  } else if (tool === 'circle') {
+    const side = Math.min(w, h)
+    const cx = currentX >= startX ? startX : startX - side
+    const cy = currentY >= startY ? startY : startY - side
+    drawPreview.set({ x: cx, y: cy, width: side, height: side })
+  } else if (tool === 'ellipse') {
+    drawPreview.set({ x, y, width: w, height: h })
+  } else if (tool === 'line') {
+    drawPreview.set({ points: [startX, startY, currentX, currentY] })
+  } else if (tool === 'freehand') {
+    drawPreview.set({ points })
+  }
+}
+
+const createPathElement = (absPoints: number[], closed: boolean, label: string): void => {
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let i = 0; i < absPoints.length; i += 2) {
+    xs.push(absPoints[i])
+    ys.push(absPoints[i + 1])
+  }
+  const minX = Math.min(...xs)
+  const maxX = Math.max(...xs)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const x = Math.round(minX - HIT_PAD)
+  const y = Math.round(minY - HIT_PAD)
+  const w = Math.max(1, Math.round(maxX - minX + HIT_PAD * 2))
+  const h = Math.max(1, Math.round(maxY - minY + HIT_PAD * 2))
+  const localPoints = absPoints.map(
+    (value, i) => Math.round((i % 2 === 0 ? value - x : value - y) * 10) / 10
+  )
+  if (closed) localPoints.push(localPoints[0], localPoints[1])
+  addElement(
+    {
+      id: `el-${++seq}`,
+      componentId: 'path',
+      kind: 'path',
+      label,
+      x,
+      y,
+      w,
+      h,
+      points: localPoints,
+      closed,
+      stroke: SHAPE_STROKE,
+      strokeWidth: SHAPE_STROKE_WIDTH,
+      fill: closed ? SHAPE_FILL : undefined
+    },
+    true
+  )
+}
+
+const beginDraw = (tool: string, px: number, py: number): void => {
+  if (drawState) finishDraw()
+  drawState = {
+    tool,
+    startX: px,
+    startY: py,
+    currentX: px,
+    currentY: py,
+    points: [px, py]
+  }
+  updateDrawPreview()
+}
+
+const finishDraw = (): void => {
+  if (!drawState) return
+  const { tool, startX, startY, currentX, currentY, points } = drawState
+  drawState = null
+  removeDrawPreview()
+  const dx = currentX - startX
+  const dy = currentY - startY
+  if (tool === 'freehand') {
+    if (points.length < 6) return
+    createPathElement(points, false, '自由绘制')
+    return
+  }
+  if (tool === 'line') {
+    if (Math.hypot(dx, dy) < MIN_SHAPE_SIZE) return
+    createPathElement([startX, startY, currentX, currentY], false, '直线')
+    return
+  }
+  if (tool === 'rect') {
+    const w = Math.abs(dx)
+    const h = Math.abs(dy)
+    if (w < MIN_SHAPE_SIZE || h < MIN_SHAPE_SIZE) return
+    addElement(
+      {
+        id: `el-${++seq}`,
+        componentId: 'rect',
+        kind: 'rect',
+        label: '矩形',
+        x: Math.round(Math.min(startX, currentX)),
+        y: Math.round(Math.min(startY, currentY)),
+        w: Math.round(w),
+        h: Math.round(h),
+        fill: SHAPE_FILL,
+        stroke: SHAPE_STROKE,
+        strokeWidth: SHAPE_STROKE_WIDTH
+      },
+      true
+    )
+    return
+  }
+  if (tool === 'circle') {
+    const side = Math.min(Math.abs(dx), Math.abs(dy))
+    if (side < MIN_SHAPE_SIZE) return
+    const x = dx >= 0 ? startX : startX - side
+    const y = dy >= 0 ? startY : startY - side
+    addElement(
+      {
+        id: `el-${++seq}`,
+        componentId: 'ellipse',
+        kind: 'ellipse',
+        label: '圆形',
+        x: Math.round(x),
+        y: Math.round(y),
+        w: Math.round(side),
+        h: Math.round(side),
+        fill: SHAPE_FILL,
+        stroke: SHAPE_STROKE,
+        strokeWidth: SHAPE_STROKE_WIDTH
+      },
+      true
+    )
+    return
+  }
+  if (tool === 'ellipse') {
+    const w = Math.abs(dx)
+    const h = Math.abs(dy)
+    if (w < MIN_SHAPE_SIZE || h < MIN_SHAPE_SIZE) return
+    addElement(
+      {
+        id: `el-${++seq}`,
+        componentId: 'ellipse',
+        kind: 'ellipse',
+        label: '椭圆',
+        x: Math.round(Math.min(startX, currentX)),
+        y: Math.round(Math.min(startY, currentY)),
+        w: Math.round(w),
+        h: Math.round(h),
+        fill: SHAPE_FILL,
+        stroke: SHAPE_STROKE,
+        strokeWidth: SHAPE_STROKE_WIDTH
+      },
+      true
+    )
+  }
+}
+
+const removePolygonPreview = (): void => {
+  if (polygonPreview && leafer) {
+    if (polygonPreview.parent) leafer.remove(polygonPreview)
+  }
+  polygonPreview = null
+}
+
+const updatePolygonPreview = (cursorX?: number, cursorY?: number): void => {
+  if (!leafer) return
+  if (!polygonPoints.length) {
+    removePolygonPreview()
+    return
+  }
+  const pts = [...polygonPoints]
+  if (cursorX !== undefined && cursorY !== undefined) pts.push(cursorX, cursorY)
+  if (!polygonPreview) {
+    polygonPreview = new Line({
+      stroke: SHAPE_STROKE,
+      strokeWidth: 1.2,
+      dashPattern: [4, 3],
+      strokeCap: 'round',
+      strokeJoin: 'round',
+      hittable: false
+    })
+    leafer.add(polygonPreview)
+  }
+  polygonPreview.set({ points: pts })
+}
+
+const finishPolygon = (): void => {
+  const pts = [...polygonPoints]
+  polygonPoints = []
+  removePolygonPreview()
+  if (pts.length < 6) return
+  createPathElement(pts, true, '多边形')
+}
+
+const cancelPolygon = (): void => {
+  polygonPoints = []
+  removePolygonPreview()
+}
+
+const handlePolygonPointerDown = (px: number, py: number): void => {
+  if (polygonPoints.length >= 6) {
+    const fx = polygonPoints[0]
+    const fy = polygonPoints[1]
+    if (Math.hypot(px - fx, py - fy) <= 10) {
+      finishPolygon()
+      return
+    }
+  }
+  if (polygonPoints.length >= 2) {
+    const lx = polygonPoints[polygonPoints.length - 2]
+    const ly = polygonPoints[polygonPoints.length - 1]
+    if (Math.hypot(px - lx, py - ly) < 3) return
+  }
+  polygonPoints.push(px, py)
+  updatePolygonPreview(px, py)
+}
+
+const cancelDrawing = (): void => {
+  drawState = null
+  removeDrawPreview()
+  cancelPolygon()
+}
+
 // ---------- 文本编辑 ----------
 
 const startTextEdit = (meta: ElementMeta): void => {
@@ -595,15 +937,19 @@ const changeSelectedFontSize = (delta: number): void => {
 const normalizeImportedElement = (raw: unknown, index: number): ElementMeta | null => {
   if (!raw || typeof raw !== 'object') return null
   const data = raw as Partial<ElementMeta>
-  const kind = data.kind === 'text' || data.kind === 'rect' ? data.kind : 'component'
+  const kind =
+    data.kind === 'text' || data.kind === 'rect' || data.kind === 'ellipse' || data.kind === 'path'
+      ? data.kind
+      : 'component'
   const x = Number(data.x)
   const y = Number(data.y)
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null
   const id = typeof data.id === 'string' && data.id ? data.id : `import-${index}-${++seq}`
+  const fallbackComponentId =
+    kind === 'text' ? 'text' : kind === 'ellipse' ? 'ellipse' : kind === 'path' ? 'path' : 'rect'
   const base: ElementMeta = {
     id,
-    componentId:
-      typeof data.componentId === 'string' ? data.componentId : kind === 'text' ? 'text' : 'rect',
+    componentId: typeof data.componentId === 'string' ? data.componentId : fallbackComponentId,
     label: typeof data.label === 'string' ? data.label : '元件',
     x: Math.round(x),
     y: Math.round(y),
@@ -646,12 +992,39 @@ const normalizeImportedElement = (raw: unknown, index: number): ElementMeta | nu
       radius: typeof data.radius === 'number' ? data.radius : undefined
     }
   }
+  if (kind === 'ellipse') {
+    return {
+      ...base,
+      componentId: 'ellipse',
+      fill: typeof data.fill === 'string' ? data.fill : SHAPE_FILL,
+      stroke: typeof data.stroke === 'string' ? data.stroke : SHAPE_STROKE,
+      strokeWidth: typeof data.strokeWidth === 'number' ? data.strokeWidth : SHAPE_STROKE_WIDTH
+    }
+  }
+  if (kind === 'path') {
+    const points = Array.isArray(data.points)
+      ? data.points.filter(
+          (value): value is number => typeof value === 'number' && Number.isFinite(value)
+        )
+      : []
+    if (points.length < 4) return null
+    return {
+      ...base,
+      componentId: 'path',
+      points,
+      closed: !!data.closed,
+      fill: typeof data.fill === 'string' ? data.fill : undefined,
+      stroke: typeof data.stroke === 'string' ? data.stroke : SHAPE_STROKE,
+      strokeWidth: typeof data.strokeWidth === 'number' ? data.strokeWidth : SHAPE_STROKE_WIDTH
+    }
+  }
   if (!COMPONENT_MAP.has(base.componentId)) return null
   return base
 }
 
 const loadElements = (list: ElementMeta[]): void => {
   if (!leafer || !elementLayer || !backdropLayer) return
+  cancelDrawing()
   editingId.value = null
   dragging = null
   rotating = null
@@ -719,7 +1092,13 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
   const py = e.y
 
   if (activeTool.value !== 'select') {
-    addComponentAt(activeTool.value, px, py)
+    if (activeTool.value === 'polygon') {
+      handlePolygonPointerDown(px, py)
+    } else if (DRAW_TOOL_IDS.has(activeTool.value)) {
+      beginDraw(activeTool.value, px, py)
+    } else {
+      addComponentAt(activeTool.value, px, py)
+    }
     return
   }
 
@@ -763,6 +1142,10 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
 }
 
 const handleLeaferDoubleClick = (e: IPointerEvent): void => {
+  if (activeTool.value === 'polygon') {
+    finishPolygon()
+    return
+  }
   if (activeTool.value !== 'select') return
   const meta = findElementMeta(e.target)
   if (!meta || meta.kind !== 'text') return
@@ -772,6 +1155,24 @@ const handleLeaferDoubleClick = (e: IPointerEvent): void => {
 }
 
 const handleLeaferPointerMove = (e: IPointerEvent): void => {
+  if (drawState) {
+    drawState.currentX = e.x
+    drawState.currentY = e.y
+    if (drawState.tool === 'freehand') {
+      const pts = drawState.points
+      const lastX = pts[pts.length - 2]
+      const lastY = pts[pts.length - 1]
+      if (Math.hypot(e.x - lastX, e.y - lastY) >= FREEHAND_MIN_DIST) {
+        pts.push(e.x, e.y)
+      }
+    }
+    updateDrawPreview()
+    return
+  }
+  if (activeTool.value === 'polygon' && polygonPoints.length) {
+    updatePolygonPreview(e.x, e.y)
+    return
+  }
   if (rotating) {
     const { meta, cx, cy, startAngle, startRotation } = rotating
     let delta = Math.atan2(e.y - cy, e.x - cx) - startAngle
@@ -798,6 +1199,10 @@ const handleLeaferPointerMove = (e: IPointerEvent): void => {
 }
 
 const handleLeaferPointerUp = (): void => {
+  if (drawState) {
+    finishDraw()
+    return
+  }
   if (rotating) {
     rotating = null
     emitElements()
@@ -831,6 +1236,7 @@ const removeSelected = (): void => {
 }
 
 const clearCanvas = (): void => {
+  cancelDrawing()
   if (elementLayer) elementLayer.removeAll(true)
   if (backdropLayer) backdropLayer.removeAll(true)
   nodeMap.clear()
@@ -913,7 +1319,13 @@ const handleKeyDown = (e: KeyboardEvent): void => {
   ) {
     return
   }
+  if (e.key === 'Enter' && activeTool.value === 'polygon' && polygonPoints.length >= 6) {
+    e.preventDefault()
+    finishPolygon()
+    return
+  }
   if (e.key === 'Escape') {
+    cancelDrawing()
     activeTool.value = 'select'
     setSelectedId(null)
     refreshOverlay()
@@ -963,6 +1375,7 @@ const initLeafer = (): void => {
 watch(
   () => props.tool,
   (tool) => {
+    cancelDrawing()
     if (tool === 'select') return
     if (editingId.value) commitTextEdit()
     setSelectedId(null)
@@ -990,6 +1403,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyDown)
+  cancelDrawing()
   resizeObserver?.disconnect()
   resizeObserver = null
   if (leafer) {
