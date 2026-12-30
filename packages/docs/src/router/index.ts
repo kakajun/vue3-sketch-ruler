@@ -52,13 +52,6 @@ export const menuRoutes: RouteRecordRaw[] = [
   },
 
   {
-    path: 'leafer',
-    component: () => import('@/examples/leafer.vue'),
-    meta: {
-      title: 'leafer'
-    }
-  },
-  {
     path: 'pv-subarray',
     component: () => import('@/examples/pv-subarray/index.vue'),
     meta: {
