@@ -116,6 +116,21 @@ interface RotateState {
   startRotation: number
 }
 
+type ResizeCorner = 'nw' | 'ne' | 'se' | 'sw'
+
+interface ResizeState {
+  meta: ElementMeta
+  node: Box
+  corner: ResizeCorner
+  anchorX: number
+  anchorY: number
+  startW: number
+  startH: number
+  startFontSize: number
+  startPoints: number[]
+  moved: boolean
+}
+
 interface DrawState {
   tool: string
   startX: number
@@ -127,7 +142,11 @@ interface DrawState {
 
 const OVERLAY_MARGIN = 4
 const HANDLE_RADIUS = 6
+const HANDLE_SIZE = 10
 const HANDLE_DISTANCE = 22
+const RESIZE_CORNERS: ResizeCorner[] = ['nw', 'ne', 'se', 'sw']
+const MIN_FONT_SIZE = 8
+const MAX_FONT_SIZE = 200
 const TEXT_FONT_FAMILY = 'Microsoft YaHei, SimHei, sans-serif'
 const TEXT_LINE_HEIGHT = 1.4
 const TEXT_PAD_X = 8
@@ -222,8 +241,10 @@ let leafer: Leafer | null = null
 let elementLayer: Group | null = null
 let overlay: Rect | null = null
 let overlayHandle: Ellipse | null = null
+let resizeHandles: Rect[] = []
 let dragging: DragState | null = null
 let rotating: RotateState | null = null
+let resizing: ResizeState | null = null
 let drawState: DrawState | null = null
 let drawPreview: IUI | null = null
 let polygonPoints: number[] = []
@@ -249,6 +270,31 @@ const getRotateHandlePosition = (el: ElementMeta): { x: number; y: number } => {
     x: cx + Math.sin(rad) * distance,
     y: cy - Math.cos(rad) * distance
   }
+}
+
+const getCornerPoint = (
+  el: ElementMeta,
+  corner: ResizeCorner,
+  margin = 0
+): { x: number; y: number } => {
+  const rad = ((el.rotation ?? 0) * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const cx = el.x + el.w / 2
+  const cy = el.y + el.h / 2
+  const lx = (corner.includes('e') ? 1 : -1) * (el.w / 2 + margin)
+  const ly = (corner.includes('s') ? 1 : -1) * (el.h / 2 + margin)
+  return {
+    x: cx + lx * cos - ly * sin,
+    y: cy + lx * sin + ly * cos
+  }
+}
+
+const oppositeCorner = (corner: ResizeCorner): ResizeCorner => {
+  if (corner === 'nw') return 'se'
+  if (corner === 'ne') return 'sw'
+  if (corner === 'se') return 'nw'
+  return 'ne'
 }
 
 const emitElements = (): void => {
@@ -326,7 +372,46 @@ const appendElementGraphic = (box: Box, meta: ElementMeta): void => {
   const comp = COMPONENT_MAP.get(meta.componentId)
   if (!comp) return
   const { svg, color } = resolveComponentGraphic(comp, meta.state)
-  box.add(buildSvgNode(svg, meta.w, color))
+  box.add(buildSvgNode(svg, meta.w, meta.h, color))
+}
+
+const buildEllipseGraphic = (meta: ElementMeta): Ellipse =>
+  new Ellipse({
+    x: 0,
+    y: 0,
+    width: meta.w,
+    height: meta.h,
+    fill: meta.fill,
+    stroke: meta.stroke,
+    strokeWidth: meta.stroke ? (meta.strokeWidth ?? 1) : 0,
+    hittable: false
+  })
+
+const buildPathGraphic = (meta: ElementMeta): Line =>
+  new Line({
+    points: meta.points ?? [],
+    stroke: meta.stroke ?? SHAPE_STROKE,
+    strokeWidth: meta.strokeWidth ?? SHAPE_STROKE_WIDTH,
+    fill: meta.closed ? meta.fill : undefined,
+    strokeCap: 'round',
+    strokeJoin: 'round',
+    hittable: false
+  })
+
+const rebuildElementGraphic = (meta: ElementMeta, node: Box): void => {
+  if (meta.kind === 'component') {
+    node.removeAll(true)
+    appendElementGraphic(node, meta)
+  } else if (meta.kind === 'ellipse') {
+    node.removeAll(true)
+    node.add(buildEllipseGraphic(meta))
+  } else if (meta.kind === 'path') {
+    node.removeAll(true)
+    node.add(buildPathGraphic(meta))
+  } else if (meta.kind === 'text') {
+    node.removeAll(true)
+    node.add(buildTextGraphic(meta))
+  }
 }
 
 const buildElementNode = (meta: ElementMeta): Box => {
@@ -371,18 +456,7 @@ const buildElementNode = (meta: ElementMeta): Box => {
       hitFill: 'all',
       data: { elId: meta.id }
     })
-    box.add(
-      new Ellipse({
-        x: 0,
-        y: 0,
-        width: meta.w,
-        height: meta.h,
-        fill: meta.fill,
-        stroke: meta.stroke,
-        strokeWidth: meta.stroke ? (meta.strokeWidth ?? 1) : 0,
-        hittable: false
-      })
-    )
+    box.add(buildEllipseGraphic(meta))
     return box
   }
   if (meta.kind === 'path') {
@@ -396,17 +470,7 @@ const buildElementNode = (meta: ElementMeta): Box => {
       hitFill: 'all',
       data: { elId: meta.id }
     })
-    box.add(
-      new Line({
-        points: meta.points ?? [],
-        stroke: meta.stroke ?? SHAPE_STROKE,
-        strokeWidth: meta.strokeWidth ?? SHAPE_STROKE_WIDTH,
-        fill: meta.closed ? meta.fill : undefined,
-        strokeCap: 'round',
-        strokeJoin: 'round',
-        hittable: false
-      })
-    )
+    box.add(buildPathGraphic(meta))
     return box
   }
   const box = new Box({
@@ -429,6 +493,9 @@ const refreshOverlay = (): void => {
   if (!el) {
     if (overlay) overlay.visible = false
     if (overlayHandle) overlayHandle.visible = false
+    resizeHandles.forEach((handle) => {
+      handle.visible = false
+    })
     return
   }
   if (!overlay) {
@@ -446,8 +513,21 @@ const refreshOverlay = (): void => {
       fill: '#4dabf7',
       stroke: '#ffffff',
       strokeWidth: 1.5,
+      cursor: 'grab',
       data: { rotateHandle: true }
     })
+  }
+  if (!resizeHandles.length) {
+    resizeHandles = RESIZE_CORNERS.map(
+      (corner) =>
+        new Rect({
+          fill: '#ffffff',
+          stroke: '#4dabf7',
+          strokeWidth: 1.5,
+          cornerRadius: 2,
+          data: { resizeHandle: true, corner }
+        })
+    )
   }
   const s = scale.value || 1
   overlay.set({
@@ -463,6 +543,21 @@ const refreshOverlay = (): void => {
   })
   if (overlay.parent) leafer.remove(overlay)
   leafer.add(overlay)
+  resizeHandles.forEach((handle, index) => {
+    const corner = RESIZE_CORNERS[index]
+    const p = getCornerPoint(el, corner, OVERLAY_MARGIN)
+    handle.set({
+      x: p.x - HANDLE_SIZE / 2,
+      y: p.y - HANDLE_SIZE / 2,
+      width: HANDLE_SIZE,
+      height: HANDLE_SIZE,
+      strokeWidth: 1.5 / s,
+      cursor: getResizeCursor(corner, el.rotation ?? 0),
+      visible: true
+    })
+    if (handle.parent) leafer?.remove(handle)
+    leafer?.add(handle)
+  })
   const hp = getRotateHandlePosition(el)
   overlayHandle.set({
     x: hp.x - HANDLE_RADIUS,
@@ -487,6 +582,15 @@ const syncOverlay = (el: ElementMeta): void => {
       origin: 'center'
     })
   }
+  resizeHandles.forEach((handle, index) => {
+    const corner = RESIZE_CORNERS[index]
+    const p = getCornerPoint(el, corner, OVERLAY_MARGIN)
+    handle.set({
+      x: p.x - HANDLE_SIZE / 2,
+      y: p.y - HANDLE_SIZE / 2,
+      cursor: getResizeCursor(corner, el.rotation ?? 0)
+    })
+  })
   if (overlayHandle) {
     const hp = getRotateHandlePosition(el)
     overlayHandle.set({
@@ -516,6 +620,7 @@ const rotateSelected = (delta: number): void => {
 const addElement = (meta: ElementMeta, select = false): void => {
   if (!elementLayer) return
   const node = buildElementNode(meta)
+  node.cursor = meta.dynamic ? 'pointer' : 'move'
   nodeMap.set(meta.id, node)
   elementLayer.add(node)
   elements.value.push(meta)
@@ -947,8 +1052,12 @@ const exportPng = async (): Promise<void> => {
   cancelDrawing()
   const prevOverlay = overlay?.visible ?? false
   const prevHandle = overlayHandle?.visible ?? false
+  const prevResizeHandles = resizeHandles.map((handle) => handle.visible)
   if (overlay) overlay.visible = false
   if (overlayHandle) overlayHandle.visible = false
+  resizeHandles.forEach((handle) => {
+    handle.visible = false
+  })
   leafer.forceRender(undefined, true)
   try {
     const source = (leafer.canvas?.view ??
@@ -985,6 +1094,9 @@ const exportPng = async (): Promise<void> => {
   } finally {
     if (overlay) overlay.visible = prevOverlay
     if (overlayHandle) overlayHandle.visible = prevHandle
+    resizeHandles.forEach((handle, index) => {
+      handle.visible = prevResizeHandles[index] ?? false
+    })
     leafer?.forceRender(undefined, true)
   }
 }
@@ -1085,6 +1197,7 @@ const loadElements = (list: ElementMeta[]): void => {
   editingId.value = null
   dragging = null
   rotating = null
+  resizing = null
   elementLayer.removeAll(true)
   nodeMap.clear()
   elements.value = []
@@ -1140,6 +1253,87 @@ const isRotateHandle = (target: unknown): boolean => {
   return false
 }
 
+const getResizeCorner = (target: unknown): ResizeCorner | null => {
+  let current = target as (IUI & { parent?: IUI | null }) | null | undefined
+  while (current && current !== leafer) {
+    if (current.data?.resizeHandle) {
+      const corner = current.data?.corner
+      if (corner === 'nw' || corner === 'ne' || corner === 'se' || corner === 'sw') {
+        return corner
+      }
+    }
+    current = current.parent as (IUI & { parent?: IUI | null }) | null | undefined
+  }
+  return null
+}
+
+type ResizeCursor = 'ew-resize' | 'ns-resize' | 'nwse-resize' | 'nesw-resize'
+
+const getResizeCursor = (corner: ResizeCorner, rotation: number): ResizeCursor => {
+  const rad = ((rotation ?? 0) * Math.PI) / 180
+  const lx = corner.includes('e') ? 1 : -1
+  const ly = corner.includes('s') ? 1 : -1
+  const sx = lx * Math.cos(rad) - ly * Math.sin(rad)
+  const sy = lx * Math.sin(rad) + ly * Math.cos(rad)
+  let angle = (Math.atan2(sy, sx) * 180) / Math.PI
+  angle = ((angle % 180) + 180) % 180
+  if (angle < 22.5 || angle >= 157.5) return 'ew-resize'
+  if (angle < 67.5) return 'nwse-resize'
+  if (angle < 112.5) return 'ns-resize'
+  return 'nesw-resize'
+}
+
+const applyResize = (state: ResizeState, px: number, py: number): void => {
+  const { meta, node, corner, anchorX, anchorY, startW, startH, startFontSize, startPoints } = state
+  const rad = ((meta.rotation ?? 0) * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const dx = px - anchorX
+  const dy = py - anchorY
+  const lx = dx * cos + dy * sin
+  const ly = -dx * sin + dy * cos
+  const dirX = corner.includes('e') ? 1 : -1
+  const dirY = corner.includes('s') ? 1 : -1
+  let nextW = Math.max(MIN_SHAPE_SIZE, lx * dirX)
+  let nextH = Math.max(MIN_SHAPE_SIZE, ly * dirY)
+
+  if (meta.kind === 'text') {
+    const ratio = Math.max(nextW / startW, nextH / startH)
+    const fontSize = clamp(Math.round(startFontSize * ratio), MIN_FONT_SIZE, MAX_FONT_SIZE)
+    meta.fontSize = fontSize
+    const measured = measureTextSize(meta.text ?? '', fontSize, meta.bold)
+    nextW = measured.w
+    nextH = measured.h
+  } else if (meta.kind === 'ellipse' && meta.label === '圆形') {
+    const side = Math.max(nextW, nextH)
+    nextW = side
+    nextH = side
+  }
+
+  const w = Math.max(MIN_SHAPE_SIZE, Math.round(nextW))
+  const h = Math.max(MIN_SHAPE_SIZE, Math.round(nextH))
+  const cx = anchorX + cos * dirX * (w / 2) - sin * dirY * (h / 2)
+  const cy = anchorY + sin * dirX * (w / 2) + cos * dirY * (h / 2)
+  const x = Math.round((cx - w / 2) * 10) / 10
+  const y = Math.round((cy - h / 2) * 10) / 10
+
+  if (meta.kind === 'path') {
+    const sx = w / startW
+    const sy = h / startH
+    meta.points = startPoints.map(
+      (value, index) => Math.round((index % 2 === 0 ? value * sx : value * sy) * 10) / 10
+    )
+  }
+  meta.x = x
+  meta.y = y
+  meta.w = w
+  meta.h = h
+  node.set({ x, y, width: w, height: h })
+  rebuildElementGraphic(meta, node)
+  if (w !== Math.round(startW) || h !== Math.round(startH)) state.moved = true
+  syncOverlay(meta)
+}
+
 const handleLeaferPointerDown = (e: IPointerEvent): void => {
   if (e.spaceKey) return
   if (editingId.value) commitTextEdit()
@@ -1162,6 +1356,8 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
     const node = el ? nodeMap.get(el.id) : null
     if (!el || !node) return
     dragging = null
+    resizing = null
+    overlayHandle?.set({ cursor: 'grabbing' })
     rotating = {
       meta: el,
       node,
@@ -1173,17 +1369,43 @@ const handleLeaferPointerDown = (e: IPointerEvent): void => {
     return
   }
 
+  const corner = getResizeCorner(e.target)
+  if (corner) {
+    const el = elements.value.find((item) => item.id === selectedId.value)
+    const node = el ? nodeMap.get(el.id) : null
+    if (!el || !node) return
+    dragging = null
+    rotating = null
+    const anchor = getCornerPoint(el, oppositeCorner(corner))
+    resizing = {
+      meta: el,
+      node,
+      corner,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      startW: el.w,
+      startH: el.h,
+      startFontSize: el.fontSize ?? DEFAULT_FONT_SIZE,
+      startPoints: el.points ? [...el.points] : [],
+      moved: false
+    }
+    return
+  }
+
   const meta = findElementMeta(e.target)
   if (!meta) {
+    resizing = null
     setSelectedId(null)
     refreshOverlay()
     return
   }
 
+  resizing = null
   setSelectedId(meta.id)
   refreshOverlay()
   const node = nodeMap.get(meta.id)
   if (node) {
+    node.set({ cursor: 'grabbing' })
     dragging = {
       meta,
       node,
@@ -1238,6 +1460,10 @@ const handleLeaferPointerMove = (e: IPointerEvent): void => {
     setElementRotation(meta, next)
     return
   }
+  if (resizing) {
+    applyResize(resizing, e.x, e.y)
+    return
+  }
   if (!dragging) return
   const px = e.x
   const py = e.y
@@ -1261,11 +1487,19 @@ const handleLeaferPointerUp = (): void => {
   if (rotating) {
     rotating = null
     emitElements()
+    overlayHandle?.set({ cursor: 'grab' })
+    return
+  }
+  if (resizing) {
+    const current = resizing
+    resizing = null
+    if (current.moved) emitElements()
     return
   }
   if (!dragging) return
   const current = dragging
   dragging = null
+  current.node.set({ cursor: current.meta.dynamic ? 'pointer' : 'move' })
   if (!current.moved) {
     if (current.meta.dynamic) toggleState(current.meta)
   } else {
@@ -1299,6 +1533,7 @@ const clearCanvas = (): void => {
   emitElements()
   setSelectedId(null)
   dragging = null
+  resizing = null
   refreshOverlay()
 }
 
@@ -1441,6 +1676,7 @@ watch(
   () => props.tool,
   (tool) => {
     cancelDrawing()
+    resizing = null
     if (tool === 'select') return
     if (editingId.value) commitTextEdit()
     setSelectedId(null)
@@ -1453,6 +1689,9 @@ watch(scale, (s) => {
   const k = s || 1
   overlay.set({ strokeWidth: 1.5 / k, dashPattern: [6 / k, 4 / k] })
   overlayHandle?.set({ strokeWidth: 1.5 / k })
+  resizeHandles.forEach((handle) => {
+    handle.set({ strokeWidth: 1.5 / k })
+  })
 })
 
 onMounted(() => {
@@ -1478,8 +1717,10 @@ onBeforeUnmount(() => {
   elementLayer = null
   overlay = null
   overlayHandle = null
+  resizeHandles = []
   dragging = null
   rotating = null
+  resizing = null
   editingId.value = null
   nodeMap.clear()
 })

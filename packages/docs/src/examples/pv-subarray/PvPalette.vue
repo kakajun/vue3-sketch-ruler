@@ -65,7 +65,8 @@
         <div class="footer-head">
           <span class="badge">{{ activeTool === 'select' ? '选择模式' : '添加模式' }}</span>
           <span v-if="selectedElement" class="metric">
-            选中：{{ selectedElement.label }} ({{ selectedElement.x }}, {{ selectedElement.y }})
+            选中：{{ selectedElement.label }} ({{ selectedElement.x }}, {{ selectedElement.y }}) ·
+            {{ selectedElement.w }}×{{ selectedElement.h }}
           </span>
           <span v-else class="metric">元件 {{ elements.length }}</span>
         </div>
@@ -180,7 +181,7 @@
       <div class="tool-section">
         <div class="tool-section-title">操作说明</div>
         <ul class="hint-list">
-          <li>点击元件选中 / 拖拽移动；拖拽圆点旋转（Shift 吸附 15°）</li>
+          <li>点击元件选中 / 拖拽移动；拖拽四角方块手柄缩放；拖拽圆点旋转（Shift 吸附 15°）</li>
           <li>双击文本编辑（Esc 取消 / Ctrl+Enter 确认），也可在「选中元件」中改内容与字号</li>
           <li>点击动态元件切换运行 / 停机 / 故障状态</li>
           <li

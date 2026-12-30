@@ -131,11 +131,11 @@ const buildSvgPrimitives = (el: Element, inherited: SvgPaint, color?: string): I
   }
 }
 
-export const buildSvgNode = (svg: string, size: number, color?: string): Group => {
+export const buildSvgNode = (svg: string, width: number, height = width, color?: string): Group => {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
   const group = new Group({
-    scaleX: size / 40,
-    scaleY: size / 40,
+    scaleX: width / 40,
+    scaleY: height / 40,
     hittable: false
   })
   group.add(buildSvgPrimitives(doc.documentElement, { ...DEFAULT_PAINT, strokeWidth: 1.7 }, color))
